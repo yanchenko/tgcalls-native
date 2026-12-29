@@ -1,0 +1,65 @@
+#![cfg(feature = "native")]
+use std::time::Duration;
+use tgcalls_native::{Call, Config, Error, State};
+
+fn config(version: &str) -> Config<'_> {
+    static KEY: [u8; 256] = [17; 256];
+    Config {
+        version,
+        key: &KEY,
+        outgoing: false,
+        enable_p2p: true,
+        max_api_layer: 92,
+        servers: &[],
+    }
+}
+
+#[test]
+#[ignore = "must use explicit isolated C ABI fixture, never real native library"]
+fn rejects_invalid_version_strings_before_native_create() {
+    assert!(matches!(Call::new(config("")), Err(Error::InvalidInput)));
+    assert!(matches!(
+        Call::new(config("11.0.0\0not-a-version")),
+        Err(Error::InvalidInput)
+    ));
+    assert!(matches!(
+        Call::new(config("99.0.0")),
+        Err(Error::UnsupportedVersion)
+    ));
+}
+
+#[test]
+#[ignore = "must use explicit isolated C ABI fixture, never real native library"]
+fn copied_frames_signals_status_and_stop_are_sound_across_c_abi() {
+    let mut call = Call::new(config("11.0.0")).unwrap();
+    assert_eq!(call.state().unwrap(), State::Established);
+    assert_eq!(call.pop_pcm(), Ok(None));
+    let mut pcm = [123; 480];
+    call.push_pcm(&pcm).unwrap();
+    pcm.fill(42);
+    assert_eq!(call.push_pcm(&pcm), Err(Error::Full));
+    assert_eq!(call.pop_pcm(), Ok(Some([123; 480])));
+    assert_eq!(call.pop_pcm(), Ok(None));
+    assert_eq!(call.receive_signaling(&[]), Err(Error::InvalidInput));
+    assert_eq!(call.receive_signaling(&vec![0u8; 65_537]), Err(Error::InvalidInput));
+    let mut packet = vec![1, 2, 3];
+    call.receive_signaling(&packet).unwrap();
+    packet.clear();
+    assert_eq!(call.pop_signaling().unwrap(), Some(vec![1, 2, 3]));
+    assert_eq!(call.pop_signaling(), Ok(None));
+    assert_eq!(call.stop(Duration::ZERO), Err(Error::Timeout));
+    assert_eq!(call.state().unwrap(), State::Closed);
+    assert_eq!(call.push_pcm(&[0; 480]), Err(Error::Closed));
+    assert_eq!(call.pop_signaling(), Err(Error::Closed));
+    assert_eq!(call.stop(Duration::from_millis(100)), Ok(()));
+}
+
+#[test]
+#[ignore = "must use explicit isolated C ABI fixture, never real native library"]
+fn repeated_creation_and_drop() {
+    for _ in 0..100 {
+        let mut call = Call::new(config("11.0.0")).unwrap();
+        call.push_pcm(&[12; 480]).unwrap();
+        assert_eq!(call.pop_pcm(), Ok(Some([12; 480])));
+    }
+}

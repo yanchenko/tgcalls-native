@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# This checks the Rust/C ABI contract only. It NEVER tests official tgcalls.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+case "$(uname -s)" in
+  Linux) cc -std=c11 -Wall -Wextra -Werror -fPIC -shared native/tests/abi_fixture.c -o "$dir/libtgcalls_native_shim.so"
+    export LD_LIBRARY_PATH="$dir" ;;
+  Darwin) cc -std=c11 -Wall -Wextra -Werror -fPIC -dynamiclib native/tests/abi_fixture.c -o "$dir/libtgcalls_native_shim.dylib"
+    export DYLD_LIBRARY_PATH="$dir" ;;
+  *) echo "unsupported fixture target" >&2; exit 1 ;;
+esac
+export TGCALLS_NATIVE_LIB_DIR="$dir"
+cargo test --locked --offline --features native --test abi_fixture -- --ignored
+cargo test --locked --offline --features native --doc

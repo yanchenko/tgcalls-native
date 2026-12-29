@@ -1,0 +1,9 @@
+# Distribution gate
+
+This independent project is LGPL-3.0-only; the official tgcalls library is published under LGPL v3 (see its own [LICENSE](https://github.com/TelegramMessenger/tgcalls/blob/4f025c69cf3001c7bfac995264b9bba29c26612c/LICENSE)). Copying or modifying upstream code requires retaining its notices and satisfying its license. The Rust wrapper/shim use the same license, and the sys crate contains a narrow manually written C ABI. They are not part of ZeroClaw.
+
+We do not redistribute upstream binaries or bundle proprietary services. The current intended build links an external replaceable shared library. Before distributing any compiled shim, record the exact source revisions of tgcalls, WebRTC and all linked dependencies, preserve copyright and license texts, provide the corresponding source and reproducible build/link materials, and satisfy the user's ability to relink or replace the LGPL-covered library. Dynamic linking alone does not automatically settle compliance. Review all linked codecs' licenses; the Desktop application itself is distinct from the LGPL tgcalls library and is not copied into a consumer.
+
+Default Cargo builds do not link LGPL native code into the consumer, and native feature is an explicitly opted-in standalone dependency. For a project whose dependency policy excludes LGPL, keep this work separately distributed and obtain its maintainers' license/architecture approval; a sidecar does not automatically solve every license question.
+
+No native package or crates.io publication before validation. Tokenless Cargo Trusted Publishing requires initial registration via a token-backed publication; do not publish a placeholder to claim a name or bypass registration. Publish sys then safe wrapper only after independent review and native ABI/build/duplex evidence.

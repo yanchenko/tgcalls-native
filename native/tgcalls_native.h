@@ -1,0 +1,57 @@
+#ifndef TGCALLS_NATIVE_H
+#define TGCALLS_NATIVE_H
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__GNUC__)
+#define TGN_PUBLIC __attribute__((visibility("default")))
+#else
+#define TGN_PUBLIC
+#endif
+
+#define TGN_ABI_VERSION 1
+#define TGN_PCM_SAMPLES 480
+#define TGN_MAX_SIGNAL_BYTES 65536
+typedef struct tgn_call tgn_call;
+typedef struct {
+    uint8_t id;
+    const char *host;
+    uint16_t port;
+    const char *login;
+    const char *password;
+    uint8_t is_turn;
+    uint8_t is_tcp;
+} tgn_server;
+
+typedef struct {
+    const char *version;
+    const uint8_t *key;
+    size_t key_len;
+    uint8_t outgoing;
+    uint8_t enable_p2p;
+    int max_api_layer;
+    const tgn_server *servers;
+    size_t server_count;
+} tgn_config;
+
+enum { TGN_OK = 0, TGN_EMPTY = 1, TGN_CLOSED = 2, TGN_FULL = 3, TGN_TIMEOUT = 4,
+       TGN_INVALID = -1, TGN_FAILED = -2 };
+
+TGN_PUBLIC uint32_t tgn_abi_version(void);
+TGN_PUBLIC int tgn_supported_version(const char *version);
+TGN_PUBLIC int tgn_create(const tgn_config *config, tgn_call **out);
+TGN_PUBLIC int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len);
+TGN_PUBLIC int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len);
+TGN_PUBLIC int tgn_receive_signaling(tgn_call *call, const uint8_t *data, size_t len);
+TGN_PUBLIC int tgn_pop_signaling(tgn_call *call, uint8_t *data, size_t cap, size_t *written);
+TGN_PUBLIC int tgn_state(tgn_call *call, int *out);
+TGN_PUBLIC int tgn_stop(tgn_call *call, uint32_t timeout_ms);
+TGN_PUBLIC void tgn_destroy(tgn_call *call);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

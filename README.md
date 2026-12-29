@@ -1,2 +1,35 @@
-# tgcalls-native
-Unofficial third-party build and native media integration of Telegram tgcalls.
+# tgcalls-native (development preview)
+
+A narrow, standalone Rust interface to the **official** [Telegram Calls Library](https://github.com/TelegramMessenger/tgcalls), not the similarly named NTgCalls ecosystem. No Telegram account, MTProto client or AI backend is included. This project is not endorsed by Telegram.
+
+**Status:** pre-release. The source-only ABI and reference-engine audio wrapper are under development; native linking, independent two-way PCM tests and platform builds are release gates. No crates.io release has been published.
+
+The first scope is private one-to-one audio using the official reference engine protocol 11.0.0. It accepts a caller's already-negotiated key and signaling packets and exchanges 10-ms, 48 kHz mono PCM frames. No native device is opened by our wrapper. The Rust handle is thread-confined; native media callbacks live entirely in C++ and copy into bounded queues. See [scope and limitations](docs/SCOPE.md).
+
+## Source and build
+
+The library revision follows an official Telegram **client release**, never the latest arbitrary tgcalls commit. [PROVENANCE.md](docs/PROVENANCE.md) records the released client, submodule revision and matching official build dependencies. The checked-in C header and hand-reviewed Rust declarations are the only exported binding surface.
+
+The default build never downloads or links native libraries:
+
+```sh
+cargo test --workspace --locked
+```
+
+Once the native shim has been built and validated with the recorded upstream dependency graph:
+
+```sh
+export TGCALLS_NATIVE_LIB_DIR=/absolute/path/to/shim-libraries
+# Library loader path must reference the same validated library.
+export LD_LIBRARY_PATH="$TGCALLS_NATIVE_LIB_DIR"
+cargo test --features native --locked
+cargo test --features native --test synthetic_duplex -- --ignored --nocapture
+```
+
+On macOS use `DYLD_LIBRARY_PATH` instead. The native feature is deliberately opt-in. It requires a local dynamic shim; Cargo does not download a binary or execute an external package manager. Do not use an untrusted shared library.
+
+An actual usage integration must handle Telegram's authorization, call signaling, verified peer and key agreement separately. Never pass live credentials to the synthetic duplex test. The initial safe API intentionally does not expose all upstream engines or group/video APIs.
+
+## Licensing and distribution
+
+The wrapper and shim are LGPL-3.0-only. The upstream tgcalls source is LGPL v3, and its WebRTC/codec dependencies have separate terms. See [LICENSE](LICENSE), [GPL v3](COPYING.GPL-3), and [licensing policy](docs/LICENSING.md). This project does not add a dependency to ZeroClaw or publish native binaries by default. No release until correspondence, required notices and replacement/relinking rights are verified.

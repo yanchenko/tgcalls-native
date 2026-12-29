@@ -1,0 +1,224 @@
+use std::{ffi::CString, marker::PhantomData, ptr::NonNull, rc::Rc, time::Duration};
+use tgcalls_native_sys as sys;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidInput,
+    AbiMismatch,
+    UnsupportedVersion,
+    NativeFailure,
+    Closed,
+    Full,
+    Timeout,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+/// TURN/STUN server data from the caller's already-authorized Telegram session.
+/// No Debug implementation: server credentials must not leak into logs.
+pub struct RtcServer<'a> {
+    pub id: u8,
+    pub host: &'a str,
+    pub port: u16,
+    pub login: &'a str,
+    pub password: &'a str,
+    pub is_turn: bool,
+    pub is_tcp: bool,
+}
+
+/// A negotiated one-to-one call. The caller must supply the verified 256-byte
+/// shared call key; this crate neither derives nor persists it.
+pub struct Config<'a> {
+    pub version: &'a str,
+    pub key: &'a [u8; 256],
+    pub outgoing: bool,
+    pub enable_p2p: bool,
+    pub max_api_layer: i32,
+    pub servers: &'a [RtcServer<'a>],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Waiting,
+    WaitingAck,
+    Established,
+    Failed,
+    Reconnecting,
+    Closed,
+}
+
+fn status(value: i32) -> Result<(), Error> {
+    match value {
+        sys::OK => Ok(()),
+        sys::INVALID => Err(Error::InvalidInput),
+        sys::CLOSED => Err(Error::Closed),
+        sys::FULL => Err(Error::Full),
+        sys::TIMEOUT => Err(Error::Timeout),
+        _ => Err(Error::NativeFailure),
+    }
+}
+
+fn cstring(value: &str, max_bytes: usize) -> Result<CString, Error> {
+    if value.len() > max_bytes {
+        return Err(Error::InvalidInput);
+    }
+    CString::new(value).map_err(|_| Error::InvalidInput)
+}
+
+struct OwnedServer {
+    host: CString,
+    login: CString,
+    password: CString,
+}
+/// One thread owns a call. Native media threads enqueue bounded copied frames;
+/// no callbacks into Rust, borrowed callback buffers, or unwinding across FFI.
+/// This type is intentionally neither Send nor Sync.
+///
+/// The upstream stop completion is asynchronous. Explicit stop accepts a
+/// timeout; dropping the object waits for the native engine's stop completion.
+/// Run in a supervised process when a bounded teardown is mandatory.
+///
+/// ```compile_fail
+/// fn assert_send<T: Send>() {}
+/// assert_send::<tgcalls_native::Call>();
+/// ```
+///
+/// ```compile_fail
+/// fn assert_sync<T: Sync>() {}
+/// assert_sync::<tgcalls_native::Call>();
+/// ```
+pub struct Call {
+    ptr: NonNull<sys::Call>,
+    _thread: PhantomData<Rc<()>>,
+}
+
+impl Call {
+    pub fn new(config: Config<'_>) -> Result<Self, Error> {
+        if config.version.is_empty() || config.max_api_layer <= 0 || config.servers.len() > 32 {
+            return Err(Error::InvalidInput);
+        }
+        let version = cstring(config.version, 64)?;
+        let owned: Vec<OwnedServer> = config.servers.iter().map(|s| {
+            if s.host.is_empty() || s.port == 0 {
+                return Err(Error::InvalidInput);
+            }
+            Ok(OwnedServer {
+                host: cstring(s.host, 255)?,
+                login: cstring(s.login, 1024)?,
+                password: cstring(s.password, 1024)?,
+            })
+        }).collect::<Result<_, Error>>()?;
+        let servers: Vec<sys::RtcServer> = config.servers.iter().zip(&owned).map(|(s, o)| {
+            sys::RtcServer {
+                id: s.id,
+                host: o.host.as_ptr(),
+                port: s.port,
+                login: o.login.as_ptr(),
+                password: o.password.as_ptr(),
+                is_turn: u8::from(s.is_turn),
+                is_tcp: u8::from(s.is_tcp),
+            }
+        }).collect();
+        // SAFETY: no arguments; checks the ABI before any other call.
+        if unsafe { sys::tgn_abi_version() } != sys::ABI_VERSION {
+            return Err(Error::AbiMismatch);
+        }
+        // SAFETY: version is a live NUL-terminated, bounded C string.
+        match unsafe { sys::tgn_supported_version(version.as_ptr()) } {
+            sys::OK => (),
+            sys::INVALID => return Err(Error::UnsupportedVersion),
+            _ => return Err(Error::NativeFailure),
+        };
+        let raw = sys::Config {
+            version: version.as_ptr(),
+            key: config.key.as_ptr(),
+            key_len: config.key.len(),
+            outgoing: u8::from(config.outgoing),
+            enable_p2p: u8::from(config.enable_p2p),
+            max_api_layer: config.max_api_layer,
+            servers: servers.as_ptr(),
+            server_count: servers.len(),
+        };
+        let mut ptr = std::ptr::null_mut();
+        // SAFETY: raw borrows live storage only for this call. The shim copies
+        // all input into C++ owned storage before returning; out is writable.
+        status(unsafe { sys::tgn_create(&raw, &mut ptr) })?;
+        let ptr = NonNull::new(ptr).ok_or(Error::NativeFailure)?;
+        Ok(Self { ptr, _thread: PhantomData })
+    }
+
+    /// Queue one 10-ms capture frame. A full queue is explicit, never blocking.
+    pub fn push_pcm(&mut self, frame: &crate::PcmFrame) -> Result<(), Error> {
+        // SAFETY: exclusive owner; live exact-size input copied by the shim.
+        status(unsafe { sys::tgn_push_pcm(self.ptr.as_ptr(), frame.as_ptr(), frame.len()) })
+    }
+
+    /// Copy the next rendered frame. The native receive queue drops its oldest
+    /// audio frame under backpressure; signals instead fail closed on overflow.
+    pub fn pop_pcm(&mut self) -> Result<Option<crate::PcmFrame>, Error> {
+        let mut frame = [0; crate::PCM_SAMPLES];
+        // SAFETY: valid exclusive handle and initialized writable frame.
+        let result = unsafe { sys::tgn_pop_pcm(self.ptr.as_ptr(), frame.as_mut_ptr(), frame.len()) };
+        if result == sys::EMPTY { return Ok(None); }
+        status(result)?;
+        Ok(Some(frame))
+    }
+
+    /// Deliver an already-authorized Telegram signaling packet.
+    pub fn receive_signaling(&mut self, data: &[u8]) -> Result<(), Error> {
+        if data.is_empty() || data.len() > sys::MAX_SIGNAL_BYTES {
+            return Err(Error::InvalidInput);
+        }
+        // SAFETY: bounded live input slice; the shim takes a copy.
+        status(unsafe { sys::tgn_receive_signaling(self.ptr.as_ptr(), data.as_ptr(), data.len()) })
+    }
+
+    pub fn pop_signaling(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        let mut data = vec![0; sys::MAX_SIGNAL_BYTES];
+        let mut written = 0;
+        // SAFETY: valid owned handle and writable initialized buffer.
+        let result = unsafe { sys::tgn_pop_signaling(self.ptr.as_ptr(), data.as_mut_ptr(), data.len(), &mut written) };
+        if result == sys::EMPTY { return Ok(None); }
+        status(result)?;
+        if written == 0 || written > data.len() {
+            return Err(Error::NativeFailure);
+        }
+        data.truncate(written);
+        Ok(Some(data))
+    }
+
+    pub fn state(&mut self) -> Result<State, Error> {
+        let mut value = 0;
+        // SAFETY: valid handle; out points to one initialized integer.
+        status(unsafe { sys::tgn_state(self.ptr.as_ptr(), &mut value) })?;
+        match value {
+            0 => Ok(State::Waiting),
+            1 => Ok(State::WaitingAck),
+            2 => Ok(State::Established),
+            3 => Ok(State::Failed),
+            4 => Ok(State::Reconnecting),
+            5 => Ok(State::Closed),
+            _ => Err(Error::NativeFailure),
+        }
+    }
+
+    /// Request stop, clear queued PCM/signals and wait at most timeout.
+    /// A timeout never reopens the call; the caller can retry waiting.
+    pub fn stop(&mut self, timeout: Duration) -> Result<(), Error> {
+        let ms = u32::try_from(timeout.as_millis()).map_err(|_| Error::InvalidInput)?;
+        // SAFETY: owned live handle, no external callbacks into Rust.
+        status(unsafe { sys::tgn_stop(self.ptr.as_ptr(), ms) })
+    }
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        // SAFETY: pointer is uniquely owned and released exactly once.
+        unsafe { sys::tgn_destroy(self.ptr.as_ptr()) }
+    }
+}

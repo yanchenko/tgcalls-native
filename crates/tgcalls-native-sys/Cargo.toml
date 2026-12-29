@@ -1,0 +1,14 @@
+[package]
+name = "tgcalls-native-sys"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "LGPL-3.0-only"
+description = "Narrow C ABI for official TelegramMessenger/tgcalls"
+repository = "https://github.com/yanchenko/tgcalls-native"
+links = "tgcalls_native_shim"
+publish = false
+
+[features]
+default = []
+native = []
