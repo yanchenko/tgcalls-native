@@ -37,6 +37,9 @@ if [[ "$mode" = shim ]]; then
   # Verify resolved compile action flags, not merely the text patch.
   ./build-input/bazel-pinned aquery "mnemonic(\"CppCompile\",deps($target))" \
     --include_commandline --output=text --force_pic > "$dir/native-shim-aquery.txt"
+  # Same toolchain environment and PIC configuration as the verified build.
+  ./build-input/bazel-pinned aquery "mnemonic(\"CppLink\",deps($target))" \
+    --output=jsonproto --force_pic > "$dir/native-link-graph.json"
   if grep -Eq -- '-DTGCALLS_ALLOW_(EXTERNAL_WASM_CORE|TEST_KNOBS)(=| |$)' "$dir/native-shim-aquery.txt"; then
     echo "refuse candidate with upstream test flags still present" >&2
     exit 1
