@@ -5,6 +5,7 @@
         tgn_create;
         tgn_push_pcm;
         tgn_pop_pcm;
+        tgn_pop_pcm_fresh;
         tgn_receive_signaling;
         tgn_pop_signaling;
         tgn_state;

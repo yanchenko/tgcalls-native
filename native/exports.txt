@@ -3,6 +3,7 @@ _tgn_supported_version
 _tgn_create
 _tgn_push_pcm
 _tgn_pop_pcm
+_tgn_pop_pcm_fresh
 _tgn_receive_signaling
 _tgn_pop_signaling
 _tgn_state

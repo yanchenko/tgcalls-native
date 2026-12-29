@@ -66,3 +66,41 @@ fn repeated_creation_and_drop() {
         assert_eq!(call.pop_pcm(), Ok(Some([12; 480])));
     }
 }
+
+#[test]
+#[ignore = "must use explicit isolated C ABI fixture, never real native library"]
+fn capture_freshness_metadata_and_gaps_across_abi() {
+    let mut call = Call::new(config("11.0.0")).unwrap();
+    assert_eq!(call.pop_pcm_fresh(Duration::ZERO), Err(Error::InvalidInput));
+    assert_eq!(
+        call.pop_pcm_fresh(Duration::from_nanos(1)),
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(
+        call.pop_pcm_fresh(Duration::from_micros(1_000_001)),
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(call.pop_pcm_fresh(Duration::from_millis(20)), Ok(None));
+    call.push_pcm(&[1; 480]).unwrap();
+    let first = call
+        .pop_pcm_fresh(Duration::from_millis(20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.sequence, 1);
+    assert_eq!(first.age, Duration::from_millis(1));
+    assert_eq!(first.frame, [1; 480]);
+    call.push_pcm(&[2; 480]).unwrap();
+    assert_eq!(call.pop_pcm_fresh(Duration::from_micros(999)), Ok(None));
+    call.push_pcm(&[3; 480]).unwrap();
+    let next = call
+        .pop_pcm_fresh(Duration::from_millis(20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.sequence, 3);
+    assert_eq!(next.frame, [3; 480]);
+    call.stop(Duration::from_millis(100)).unwrap();
+    assert_eq!(
+        call.pop_pcm_fresh(Duration::from_millis(20)),
+        Err(Error::Closed)
+    );
+}

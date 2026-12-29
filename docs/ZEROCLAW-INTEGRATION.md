@@ -15,3 +15,17 @@ If process isolation becomes necessary, an optional separately compiled companio
 - Sidecar's LGPL notices, source, replacement/relinking and third-party dependency terms remain applicable. The separate process is a deployment/lifetime boundary, not a license loophole. Obtain maintainers' approval before any distribution.
 
 The native wrapper owns an internal C++ callback queue; the downstream upstream engine has its own queues. There is no realtime SLA, no guarantee of wall deadline for direct STOP, and no proof of remote audio retraction. Direct native use must be supervised where a bounded teardown is required.
+
+ABI2 capture freshness: use `Call::pop_pcm_fresh(Duration)` and
+`CapturedPcm { frame, sequence, age }`. Sequence starts at 1 per Call,
+increments with each accepted capture, does not reset at queue clear, and
+gaps identify discarded/overrun frames. Stale frames are discarded under
+the native queue mutex before returning the oldest remaining fresh frame.
+None means no fresh frame, not silence. Age is measured from native
+renderer callback entry to native pop, rounded upward; it excludes upstream
+media latency and any subsequent elapsed handoff time. A consumer must add
+its own elapsed handoff time and reset pairing/resampling on gaps. Limits
+1µs–1s, e.g. 20ms. Legacy pop_pcm remains source-compatible, but ABI1
+binaries are not ABI2 and must not be loaded. No PCM transmit retraction
+is promised; interrupt/revocation remains stop-on-interrupt. The real
+duplex gate must be rerun before claiming ABI2 native verification.

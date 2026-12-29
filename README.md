@@ -37,3 +37,15 @@ An actual usage integration must handle Telegram's authorization, call signaling
 ## Licensing and distribution
 
 The wrapper and shim are LGPL-3.0-only. The upstream tgcalls source is LGPL v3, and its WebRTC/codec dependencies have separate terms. See [LICENSE](LICENSE), [GPL v3](COPYING.GPL-3), and [licensing policy](docs/LICENSING.md). This project does not add a dependency to ZeroClaw or publish native binaries by default. No release until correspondence, required notices and replacement/relinking rights are verified.
+
+## ABI2 capture freshness (prototype)
+
+The fresh-capture API is additive at Rust source level, but ABI2 requires
+a newly built matching native library (11 exported C symbols); ABI1
+binaries are not compatible and must not be used. Existing `pop_pcm()`
+retains FIFO behavior; realtime consumers should use
+`pop_pcm_fresh(max_age)` with the returned native monotonic age and
+sequence. Empty/all stale means `None`; gaps indicate loss. Count elapsed
+handoff time conservatively from before the FFI call and reset paired
+frames/resampler on discontinuity. The upstream media/decoder delay is
+not included. See [integration](docs/ZEROCLAW-INTEGRATION.md).

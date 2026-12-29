@@ -18,7 +18,7 @@ if [[ "$mode" = shim ]]; then
   # The test-only macros are explicitly removed, not merely hidden behind API.
   python3 "$root/scripts/strip-test-macros.py" "$dir/submodules/TgVoipWebrtc/BUILD"
   mkdir -p "$dir/local_tgcalls_native"
-  cp "$root/native/"{BUILD.bazel,tgcalls_native.cpp,exports.txt,exports.map} "$dir/local_tgcalls_native/"
+  cp "$root/native/"{BUILD.bazel,tgcalls_native.cpp,capture_queue.h,exports.txt,exports.map} "$dir/local_tgcalls_native/"
   cp "$root/crates/tgcalls-native-sys/include/tgcalls_native.h" "$dir/local_tgcalls_native/"
 fi
 case "$(uname -s)-$(uname -m)" in
@@ -37,9 +37,6 @@ if [[ "$mode" = shim ]]; then
   # Verify resolved compile action flags, not merely the text patch.
   ./build-input/bazel-pinned aquery "mnemonic(\"CppCompile\",deps($target))" \
     --include_commandline --output=text --force_pic > "$dir/native-shim-aquery.txt"
-  # Same toolchain environment and PIC configuration as the verified build.
-  ./build-input/bazel-pinned aquery "mnemonic(\"CppLink\",deps($target))" \
-    --output=jsonproto --force_pic > "$dir/native-link-graph.json"
   if grep -Eq -- '-DTGCALLS_ALLOW_(EXTERNAL_WASM_CORE|TEST_KNOBS)(=| |$)' "$dir/native-shim-aquery.txt"; then
     echo "refuse candidate with upstream test flags still present" >&2
     exit 1

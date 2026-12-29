@@ -3,7 +3,8 @@
 
 use core::ffi::{c_char, c_int};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
+pub const MAX_CAPTURE_AGE_US: u32 = 1_000_000;
 pub const PCM_SAMPLES: usize = 480;
 pub const MAX_SIGNAL_BYTES: usize = 65_536;
 pub const OK: c_int = 0;
@@ -49,6 +50,14 @@ unsafe extern "C" {
     pub fn tgn_create(config: *const Config, out: *mut *mut Call) -> c_int;
     pub fn tgn_push_pcm(call: *mut Call, samples: *const i16, len: usize) -> c_int;
     pub fn tgn_pop_pcm(call: *mut Call, samples: *mut i16, len: usize) -> c_int;
+    pub fn tgn_pop_pcm_fresh(
+        call: *mut Call,
+        samples: *mut i16,
+        len: usize,
+        max_age_us: u32,
+        sequence: *mut u64,
+        age_us: *mut u64,
+    ) -> c_int;
     pub fn tgn_receive_signaling(call: *mut Call, data: *const u8, len: usize) -> c_int;
     pub fn tgn_pop_signaling(
         call: *mut Call,

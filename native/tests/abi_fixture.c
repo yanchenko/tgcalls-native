@@ -7,10 +7,14 @@
 struct tgn_call {
     int closed, has_frame, has_signal;
     size_t signal_len;
+    uint64_t sequence;
     int16_t frame[TGN_PCM_SAMPLES];
     uint8_t signal[TGN_MAX_SIGNAL_BYTES];
 };
-uint32_t tgn_abi_version(void) { return TGN_ABI_VERSION; }
+#ifndef TGN_TEST_ABI_VERSION
+#define TGN_TEST_ABI_VERSION TGN_ABI_VERSION
+#endif
+uint32_t tgn_abi_version(void) { return TGN_TEST_ABI_VERSION; }
 int tgn_supported_version(const char *version) {
     return version && strcmp(version, "11.0.0") == 0 ? TGN_OK : TGN_INVALID;
 }
@@ -27,6 +31,7 @@ int tgn_push_pcm(tgn_call *c, const int16_t *s, size_t n) {
     if (c->has_frame) return TGN_FULL;
     memcpy(c->frame, s, sizeof(c->frame));
     c->has_frame = 1;
+    c->sequence++;
     return TGN_OK;
 }
 int tgn_pop_pcm(tgn_call *c, int16_t *s, size_t n) {
@@ -36,6 +41,25 @@ int tgn_pop_pcm(tgn_call *c, int16_t *s, size_t n) {
     memcpy(s, c->frame, sizeof(c->frame));
     c->has_frame = 0;
     return TGN_OK;
+}
+// Deterministic one-millisecond fixture age; not actual media timing.
+int tgn_pop_pcm_fresh(tgn_call *c, int16_t *s, size_t n, uint32_t max_age_us,
+                      uint64_t *sequence, uint64_t *age_us) {
+    if (!c || !s || n != TGN_PCM_SAMPLES || !sequence || !age_us ||
+        !max_age_us || max_age_us > TGN_MAX_CAPTURE_AGE_US) return TGN_INVALID;
+    *sequence = *age_us = 0;
+    if (c->closed) return TGN_CLOSED;
+    if (!c->has_frame) return TGN_EMPTY;
+    if (max_age_us < 1000) {
+        c->has_frame = 0;
+        return TGN_EMPTY;
+    }
+    int result = tgn_pop_pcm(c, s, n);
+    if (result == TGN_OK) {
+        *sequence = c->sequence;
+        *age_us = 1000;
+    }
+    return result;
 }
 int tgn_receive_signaling(tgn_call *c, const uint8_t *s, size_t n) {
     if (!c || !s || !n || n > TGN_MAX_SIGNAL_BYTES) return TGN_INVALID;

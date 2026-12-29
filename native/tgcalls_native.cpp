@@ -1,4 +1,5 @@
 #include "tgcalls_native.h"
+#include "capture_queue.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +51,8 @@ public:
 struct Shared {
     std::mutex mutex;
     std::condition_variable stopped;
-    PcmRing<pcm_capacity> tx, rx;
+    PcmRing<pcm_capacity> tx;
+    tgn::CaptureQueue<pcm_capacity> rx;
     std::deque<std::vector<uint8_t>> signals;
     int state = 0;
     bool closing = false, did_stop = false, failed = false, stop_failed = false;
@@ -98,6 +100,7 @@ class Renderer final : public tgcalls::FakeAudioDeviceModule::Renderer {
 public:
     explicit Renderer(std::shared_ptr<Shared> shared) : shared_(std::move(shared)) {}
     bool Render(const tgcalls::AudioFrame &in) override {
+        const auto captured_at = tgn::CaptureClock::now();
         // The upstream renderer receives an interleaved sample count. The
         // callback may negotiate stereo; downmix only a complete valid frame.
         if (!in.audio_samples || in.samples_per_sec != sample_rate ||
@@ -115,11 +118,7 @@ public:
         }
         std::lock_guard lock(shared_->mutex);
         if (shared_->availability() != TGN_OK) return true;
-        if (!shared_->rx.push(frame)) {
-            Pcm dropped{};
-            shared_->rx.pop(dropped);
-            shared_->rx.push(frame);
-        }
+        if (!shared_->rx.push(frame, captured_at)) shared_->fail();
         return true;
     }
 };
@@ -251,9 +250,26 @@ extern "C" int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len) {
     try {
         std::lock_guard lock(call->shared->mutex);
         if (auto result = call->shared->availability(); result != TGN_OK) return result;
-        Pcm frame{};
-        if (!call->shared->rx.pop(frame)) return TGN_EMPTY;
-        std::copy(frame.begin(), frame.end(), samples);
+        tgn::CaptureFrame record{};
+        if (!call->shared->rx.pop(record)) return TGN_EMPTY;
+        std::copy(record.frame.begin(), record.frame.end(), samples);
+        return TGN_OK;
+    } catch (...) { return TGN_FAILED; }
+}
+extern "C" int tgn_pop_pcm_fresh(tgn_call *call, int16_t *samples, size_t len,
+                                 uint32_t max_age_us, uint64_t *sequence, uint64_t *age_us) {
+    if (!call || !samples || len != TGN_PCM_SAMPLES || !sequence || !age_us ||
+        !max_age_us || max_age_us > TGN_MAX_CAPTURE_AGE_US) return TGN_INVALID;
+    *sequence = *age_us = 0;
+    try {
+        std::lock_guard lock(call->shared->mutex);
+        if (auto result = call->shared->availability(); result != TGN_OK) return result;
+        tgn::CaptureFrame record{};
+        if (!call->shared->rx.pop_fresh(record, *age_us, tgn::CaptureClock::now(), max_age_us)) {
+            return TGN_EMPTY;
+        }
+        std::copy(record.frame.begin(), record.frame.end(), samples);
+        *sequence = record.sequence;
         return TGN_OK;
     } catch (...) { return TGN_FAILED; }
 }

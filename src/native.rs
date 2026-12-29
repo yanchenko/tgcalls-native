@@ -97,6 +97,23 @@ pub struct Call {
     _thread: PhantomData<Rc<()>>,
 }
 
+/// Captured PCM with native queue freshness evidence. Age excludes upstream
+/// media delay and increases after this result leaves the native boundary.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CapturedPcm {
+    pub frame: crate::PcmFrame,
+    pub sequence: u64,
+    pub age: Duration,
+}
+impl std::fmt::Debug for CapturedPcm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CapturedPcm")
+            .field("sequence", &self.sequence)
+            .field("age", &self.age)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Call {
     pub fn new(config: Config<'_>) -> Result<Self, Error> {
         if config.version.is_empty() || config.max_api_layer <= 0 || config.servers.len() > 32 {
@@ -180,6 +197,41 @@ impl Call {
         }
         status(result)?;
         Ok(Some(frame))
+    }
+
+    /// Return the oldest remaining frame no older than max_age at native pop.
+    /// Stale frames are discarded; None means no fresh frame, not a zero frame.
+    /// The caller must account for elapsed handoff time and sequence gaps.
+    pub fn pop_pcm_fresh(&mut self, max_age: Duration) -> Result<Option<CapturedPcm>, Error> {
+        let max_age_us = u32::try_from(max_age.as_micros()).map_err(|_| Error::InvalidInput)?;
+        if max_age_us == 0 || max_age > Duration::from_micros(u64::from(sys::MAX_CAPTURE_AGE_US)) {
+            return Err(Error::InvalidInput);
+        }
+        let mut frame = [0; crate::PCM_SAMPLES];
+        let (mut sequence, mut age_us) = (0, 0);
+        // SAFETY: exclusive live owner, nonoverlapping initialized buffers.
+        let result = unsafe {
+            sys::tgn_pop_pcm_fresh(
+                self.ptr.as_ptr(),
+                frame.as_mut_ptr(),
+                frame.len(),
+                max_age_us,
+                &mut sequence,
+                &mut age_us,
+            )
+        };
+        if result == sys::EMPTY {
+            return Ok(None);
+        }
+        status(result)?;
+        if sequence == 0 || age_us > u64::from(max_age_us) {
+            return Err(Error::NativeFailure);
+        }
+        Ok(Some(CapturedPcm {
+            frame,
+            sequence,
+            age: Duration::from_micros(age_us),
+        }))
     }
 
     /// Deliver an already-authorized Telegram signaling packet.

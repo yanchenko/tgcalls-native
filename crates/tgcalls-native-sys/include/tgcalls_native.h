@@ -12,9 +12,10 @@ extern "C" {
 #define TGN_PUBLIC
 #endif
 
-#define TGN_ABI_VERSION 1
+#define TGN_ABI_VERSION 2
 #define TGN_PCM_SAMPLES 480
 #define TGN_MAX_SIGNAL_BYTES 65536
+#define TGN_MAX_CAPTURE_AGE_US 1000000
 /* Single owning thread for all functions on one call. No concurrent calls
  * or destroy, no use after destroy; input buffers must remain valid for the
  * duration of the function. Create copies inputs; returned frame/packet
@@ -51,6 +52,14 @@ TGN_PUBLIC int tgn_supported_version(const char *version);
 TGN_PUBLIC int tgn_create(const tgn_config *config, tgn_call **out);
 TGN_PUBLIC int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len);
 TGN_PUBLIC int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len);
+/* Discard older frames under queue lock, return oldest remaining fresh frame.
+ * EMPTY means no frame within max_age_us (1..1000000), including all discarded.
+ * sequence starts at 1, grows per accepted capture; gaps indicate loss.
+ * age_us is monotonic elapsed from renderer callback entry to pop, rounded up.
+ * It does not include upstream media delay or elapsed time after this call.
+ * Output pointers must not overlap. Only OK returns frame and metadata. */
+TGN_PUBLIC int tgn_pop_pcm_fresh(tgn_call *call, int16_t *samples, size_t len,
+                                uint32_t max_age_us, uint64_t *sequence, uint64_t *age_us);
 TGN_PUBLIC int tgn_receive_signaling(tgn_call *call, const uint8_t *data, size_t len);
 TGN_PUBLIC int tgn_pop_signaling(tgn_call *call, uint8_t *data, size_t cap, size_t *written);
 TGN_PUBLIC int tgn_state(tgn_call *call, int *out);
