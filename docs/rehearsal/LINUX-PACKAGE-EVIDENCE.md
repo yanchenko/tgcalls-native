@@ -105,3 +105,28 @@ archive digest, verify appropriate access and all relevant licenses.
 Obtain independent distribution/license review before a user-downloadable
 binary artifact or crate publication; do not conflate internal package
 test with approval. No native rerun is initiated by this document.
+
+### Next candidate collector (not executed yet)
+
+The diagnostic Linux build adds GNU linker map output on the unique shim
+target, discards any stale map before the build, and refuses license
+evidence without the map and actual FFmpeg config macros. The collector
+creates internal archives directly from verified Git commits for selected
+parent build/vendor paths, all used harness submodules and our wrapper;
+it adds the macro-strip patch, generated config repo files, resolved
+Bazel lock and actual FFmpeg config files. It indexes notice paths and Git
+blob IDs, including notice files inside the exact vendored Opus tarball.
+Untracked files and working-copy credential files are not included by
+Git archive. Tests exercise this boundary on a synthetic repo.
+
+The archival selection and license filename index are conservative
+candidate evidence, **not** final completeness: reviewers must reconcile
+the link map archive members and the resolved external dependency graph
+with included source and all required notices (including headers), verify
+actual build and replacement/relink instructions, and determine if any
+needed root build materials or patches were missed. The CI log reports
+archive hashes/size, resolved archive-member paths and config macros only.
+The source archives and raw maps are runner-local; no upload is enabled
+in this candidate, including source. An independently reviewed later
+source-only delivery mechanism and distribution approval are necessary
+before a downloadable native binary can be produced. No release.

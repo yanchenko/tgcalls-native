@@ -20,6 +20,8 @@ if [[ "$mode" = shim ]]; then
   mkdir -p "$dir/local_tgcalls_native"
   cp "$root/native/"{BUILD.bazel,tgcalls_native.cpp,exports.txt,exports.map} "$dir/local_tgcalls_native/"
   cp "$root/crates/tgcalls-native-sys/include/tgcalls_native.h" "$dir/local_tgcalls_native/"
+  # A fresh link map is required for Linux license diagnostics.
+  rm -f "$dir/local_tgcalls_native/native-shim.linkmap"
 fi
 case "$(uname -s)-$(uname -m)" in
   Linux-aarch64)

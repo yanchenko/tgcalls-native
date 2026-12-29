@@ -86,5 +86,8 @@ jobs:
           # The build script captured aquery under the same compiler env.
           python3 scripts/link-input-inventory.py "$dir/native-link-graph.json"
           git -C "$dir" submodule status --recursive
+          python3 scripts/test-collect-license-evidence.py
+          python3 scripts/test-link-input-inventory.py
+          python3 scripts/collect-license-evidence.py "$dir" "$RUNNER_TEMP/license-source-evidence"
           echo 'Internal validation only. Corresponding-source/notice audit required before any binary upload.' >> "$GITHUB_STEP_SUMMARY"
       - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"

@@ -22,7 +22,7 @@ cc_binary(
     linkshared = True,
     linkstatic = True,
     linkopts = select({
-        "@platforms//os:linux": ["-lpthread", "-lm", "-ldl", "-Wl,--no-undefined", "-Wl,--exclude-libs,ALL", "-Wl,--version-script=$(location :exports.map)"],
+        "@platforms//os:linux": ["-lpthread", "-lm", "-ldl", "-Wl,--no-undefined", "-Wl,--exclude-libs,ALL", "-Wl,--version-script=$(location :exports.map)", "-Wl,-Map,local_tgcalls_native/native-shim.linkmap"],
         "//conditions:default": ["-framework", "CoreFoundation", "-framework", "Security", "-Wl,-install_name,@rpath/libtgcalls_native_shim.dylib", "-Wl,-exported_symbols_list,$(location :exports.txt)"],
     }),
     deps = ["//submodules/TgVoipWebrtc:tgcalls_core"],
