@@ -18,7 +18,7 @@ if [[ "$mode" = shim ]]; then
   # The test-only macros are explicitly removed, not merely hidden behind API.
   python3 "$root/scripts/strip-test-macros.py" "$dir/submodules/TgVoipWebrtc/BUILD"
   mkdir -p "$dir/local_tgcalls_native"
-  cp "$root/native/"{BUILD.bazel,tgcalls_native.cpp,capture_queue.h,exports.txt,exports.map} "$dir/local_tgcalls_native/"
+  cp "$root/native/"{BUILD.bazel,tgcalls_native.cpp,capture_queue.h,tx_queue.h,exports.txt,exports.map} "$dir/local_tgcalls_native/"
   cp "$root/crates/tgcalls-native-sys/include/tgcalls_native.h" "$dir/local_tgcalls_native/"
 fi
 case "$(uname -s)-$(uname -m)" in

@@ -2,8 +2,8 @@
 use tgcalls_native::{Call, Config, Error};
 
 #[test]
-#[ignore = "must use deliberate ABI1-version C fixture, never real native library"]
-fn rejects_abi1_before_call_creation() {
+#[ignore = "must use deliberate ABI2-version C fixture, never real native library"]
+fn rejects_abi2_before_call_creation() {
     assert!(matches!(
         Call::new(Config {
             version: "11.0.0",

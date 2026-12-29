@@ -47,6 +47,9 @@ fn official_reference_engine_distinct_two_way_audio() {
     let mut received_a = 0;
     let mut received_b = 0;
     let (mut last_a, mut last_b) = (0, 0);
+    let (mut sent_a, mut sent_b, mut consumed_a, mut consumed_b) = (0, 0, 0, 0);
+    assert_eq!(a.tx_consumed_sequence(), Ok(0));
+    assert_eq!(b.tx_consumed_sequence(), Ok(0));
     let max_capture_age = Duration::from_millis(100);
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut tick = 0;
@@ -57,11 +60,24 @@ fn official_reference_engine_distinct_two_way_audio() {
         if a.state().unwrap() == State::Established && b.state().unwrap() == State::Established {
             both_established = true;
         }
-        for result in [a.push_pcm(&tone(400., tick)), b.push_pcm(&tone(700., tick))] {
-            if let Err(error) = result {
-                assert_eq!(error, Error::Full);
+        for (call, frame, submitted) in [
+            (&mut a, tone(400., tick), &mut sent_a),
+            (&mut b, tone(700., tick), &mut sent_b),
+        ] {
+            match call.push_pcm_tracked(&frame) {
+                Ok(sequence) => {
+                    assert_eq!(sequence, *submitted + 1);
+                    *submitted = sequence;
+                }
+                Err(error) => assert_eq!(error, Error::Full),
             }
         }
+        let seen_a = a.tx_consumed_sequence().unwrap();
+        let seen_b = b.tx_consumed_sequence().unwrap();
+        assert!(consumed_a <= seen_a && seen_a <= sent_a);
+        assert!(consumed_b <= seen_b && seen_b <= sent_b);
+        consumed_a = seen_a;
+        consumed_b = seen_b;
         while let Some(capture) = a.pop_pcm_fresh(max_capture_age).unwrap() {
             assert!(capture.sequence > last_a && capture.age <= max_capture_age);
             last_a = capture.sequence;
@@ -89,10 +105,30 @@ fn official_reference_engine_distinct_two_way_audio() {
         received_a >= 30 && received_b >= 30,
         "opposite tone received: {received_a}/{received_b}"
     );
+    // Stop offering new PCM, and require receipt for the last accepted
+    // sequence from each *real* Recorder callback, not an assumed delay.
+    let drain_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < drain_deadline {
+        relay(&mut a, &mut b);
+        relay(&mut b, &mut a);
+        consumed_a = a.tx_consumed_sequence().unwrap();
+        consumed_b = b.tx_consumed_sequence().unwrap();
+        assert!(consumed_a <= sent_a && consumed_b <= sent_b);
+        if consumed_a == sent_a && consumed_b == sent_b {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(sent_a >= 30 && sent_b >= 30);
+    assert_eq!(consumed_a, sent_a);
+    assert_eq!(consumed_b, sent_b);
+    eprintln!("Native TX consumed exact final sequence: {consumed_a}/{consumed_b}");
     let first = a.stop(Duration::from_secs(5));
     let second = b.stop(Duration::from_secs(5));
     assert_eq!(a.push_pcm(&[0; 480]), Err(Error::Closed));
     assert_eq!(b.pop_pcm(), Err(Error::Closed));
+    assert_eq!(a.tx_consumed_sequence(), Err(Error::Closed));
+    assert_eq!(b.push_pcm_tracked(&[0; 480]), Err(Error::Closed));
     assert_eq!(b.pop_pcm_fresh(max_capture_age), Err(Error::Closed));
     assert_eq!(first, Ok(()));
     assert_eq!(second, Ok(()));

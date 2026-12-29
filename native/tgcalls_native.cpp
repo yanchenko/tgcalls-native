@@ -1,5 +1,6 @@
 #include "tgcalls_native.h"
 #include "capture_queue.h"
+#include "tx_queue.h"
 
 #include <algorithm>
 #include <array>
@@ -24,40 +25,16 @@ constexpr size_t signal_capacity = 32;
 constexpr size_t max_servers = 32;
 constexpr uint32_t sample_rate = 48000;
 
-template <size_t Capacity> class PcmRing {
-    std::array<Pcm, Capacity> frames_{};
-    size_t start_ = 0, size_ = 0;
-public:
-    bool push(const Pcm &frame) {
-        if (size_ == Capacity) return false;
-        frames_[(start_ + size_) % Capacity] = frame;
-        ++size_;
-        return true;
-    }
-    bool pop(Pcm &frame) {
-        if (!size_) return false;
-        frame = frames_[start_];
-        frames_[start_].fill(0);
-        start_ = (start_ + 1) % Capacity;
-        --size_;
-        return true;
-    }
-    void clear() {
-        for (auto &f : frames_) f.fill(0);
-        start_ = size_ = 0;
-    }
-};
-
 struct Shared {
     std::mutex mutex;
     std::condition_variable stopped;
-    PcmRing<pcm_capacity> tx;
+    tgn::TxQueue<pcm_capacity> tx;
     tgn::CaptureQueue<pcm_capacity> rx;
     std::deque<std::vector<uint8_t>> signals;
     int state = 0;
     bool closing = false, did_stop = false, failed = false, stop_failed = false;
     void close_queues() {
-        tx.clear();
+        tx.close();
         rx.clear();
         signals.clear();
     }
@@ -235,14 +212,32 @@ extern "C" int tgn_create(const tgn_config *config, tgn_call **out) {
         return TGN_OK;
     } catch (...) { return TGN_FAILED; }
 }
-extern "C" int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len) {
-    if (!call || !samples || len != TGN_PCM_SAMPLES) return TGN_INVALID;
+extern "C" int tgn_push_pcm_tracked(tgn_call *call, const int16_t *samples, size_t len,
+                                     uint64_t *sequence) {
+    if (!call || !samples || len != TGN_PCM_SAMPLES || !sequence) return TGN_INVALID;
+    *sequence = 0;
     try {
         std::lock_guard lock(call->shared->mutex);
         if (auto result = call->shared->availability(); result != TGN_OK) return result;
         Pcm frame{};
         std::copy_n(samples, len, frame.begin());
-        return call->shared->tx.push(frame) ? TGN_OK : TGN_FULL;
+        const auto result = call->shared->tx.push(frame, *sequence);
+        if (result == TGN_FAILED) call->shared->fail();
+        return result;
+    } catch (...) { return TGN_FAILED; }
+}
+extern "C" int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len) {
+    uint64_t sequence = 0;
+    return tgn_push_pcm_tracked(call, samples, len, &sequence);
+}
+extern "C" int tgn_tx_consumed_sequence(tgn_call *call, uint64_t *sequence) {
+    if (!call || !sequence) return TGN_INVALID;
+    *sequence = 0;
+    try {
+        std::lock_guard lock(call->shared->mutex);
+        if (auto result = call->shared->availability(); result != TGN_OK) return result;
+        *sequence = call->shared->tx.consumed();
+        return TGN_OK;
     } catch (...) { return TGN_FAILED; }
 }
 extern "C" int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len) {

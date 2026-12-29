@@ -26,6 +26,19 @@ renderer callback entry to native pop, rounded upward; it excludes upstream
 media latency and any subsequent elapsed handoff time. A consumer must add
 its own elapsed handoff time and reset pairing/resampling on gaps. Limits
 1µs–1s, e.g. 20ms. Legacy pop_pcm remains source-compatible, but ABI1
-binaries are not ABI2 and must not be loaded. No PCM transmit retraction
+binaries are not ABI2 and must not be loaded; ABI3 additionally rejects ABI2. No PCM transmit retraction
 is promised; interrupt/revocation remains stop-on-interrupt. The real
-duplex gate must be rerun before claiming ABI2 native verification.
+duplex gate must be rerun for the current ABI before claiming native verification.
+
+ABI3 transmit receipt: `Call::push_pcm_tracked(&[i16; 480]) -> Result<u64, Error>`
+returns a call-local submission sequence. `Call::tx_consumed_sequence()`
+returns the last accepted sequence copied by the native Recorder callback,
+or zero before any. No advance for a rejected Full, empty callback, or
+discarded queue; terminal stop/failure rejects queries. The transport must
+track the same call generation and playback epoch, place a response marker
+on its final 10ms frame (after resampling/split/padding), and wait for that
+exact sequence to be consumed. An overrun/revocation invalidates the marker;
+do not retry or use another call's sequence. This proves the frame left the
+local native FIFO in order, not that the remote party played or heard it.
+The ABI3 native synthetic peer test requires exact final TX sequences from
+both real callbacks, with the previous capture and audible duplex gates.

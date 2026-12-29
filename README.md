@@ -38,14 +38,24 @@ An actual usage integration must handle Telegram's authorization, call signaling
 
 The wrapper and shim are LGPL-3.0-only. The upstream tgcalls source is LGPL v3, and its WebRTC/codec dependencies have separate terms. See [LICENSE](LICENSE), [GPL v3](COPYING.GPL-3), and [licensing policy](docs/LICENSING.md). This project does not add a dependency to ZeroClaw or publish native binaries by default. No release until correspondence, required notices and replacement/relinking rights are verified.
 
-## ABI2 capture freshness (prototype)
+## ABI3 transmit consumption and ABI2 capture freshness (prototype)
 
-The fresh-capture API is additive at Rust source level, but ABI2 requires
-a newly built matching native library (11 exported C symbols); ABI1
-binaries are not compatible and must not be used. Existing `pop_pcm()`
+The fresh-capture and tracked-transmit APIs are additive at Rust source level,
+but ABI3 requires a newly built matching native library (13 exported C
+symbols); ABI1/2 binaries are not compatible and must not be used. Existing `pop_pcm()`
 retains FIFO behavior; realtime consumers should use
 `pop_pcm_fresh(max_age)` with the returned native monotonic age and
 sequence. Empty/all stale means `None`; gaps indicate loss. Count elapsed
 handoff time conservatively from before the FFI call and reset paired
 frames/resampler on discontinuity. The upstream media/decoder delay is
 not included. See [integration](docs/ZEROCLAW-INTEGRATION.md).
+
+ABI3 adds `push_pcm_tracked(&frame)` and `tx_consumed_sequence()`. Successful
+submissions, including legacy `push_pcm`, get a strictly increasing sequence
+starting at 1. Consumption advances only when the native Recorder copies
+that frame out of the local FIFO. Full rejects the offered frame without a
+sequence. A caller must revoke the exact call on overflow/loss rather than
+retry an old frame. Failure and stop invalidate receipt reads. This is not
+an encoding, network delivery, remote speaker or hearing acknowledgement;
+it is a local queue-consumption boundary. Actual native/consumer validation
+must pass on this ABI before use. No release or binary distribution.

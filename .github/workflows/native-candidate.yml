@@ -1,14 +1,14 @@
 name: Native candidate (not a release)
 on:
   push:
-    branches: [feature/native-capture-freshness]
+    branches: [feature/native-tx-consumption]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     # Branch-only diagnostic, never selected from main or a PR.
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feature/native-capture-freshness' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feature/native-tx-consumption' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -23,11 +23,13 @@ jobs:
       # Fast and fail-closed transport preflight before the expensive native build.
       - run: |
           scripts/run-isolated-linux.sh 5 python3 -c 'import socket; r=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); r.bind(("192.0.2.1",0)); r.settimeout(1); s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("192.0.2.1",0)); s.sendto(b"synthetic",r.getsockname()); assert r.recv(20)==b"synthetic"; print("PASS isolated non-loopback UDP")'
-      - name: Test deterministic capture queue and ABI fixture
+      - name: Test deterministic capture and TX queues and ABI fixture
         run: |
           set -euo pipefail
           c++ -std=c++17 -Wall -Wextra -Werror -Inative -Icrates/tgcalls-native-sys/include native/tests/capture_freshness.cpp -o "$RUNNER_TEMP/capture-freshness-test"
           "$RUNNER_TEMP/capture-freshness-test"
+          c++ -std=c++17 -Wall -Wextra -Werror -Inative -Icrates/tgcalls-native-sys/include native/tests/tx_consumption.cpp -o "$RUNNER_TEMP/tx-consumption-test"
+          "$RUNNER_TEMP/tx-consumption-test"
           RUSTUP_TOOLCHAIN=1.96.0 scripts/test-abi-fixture.sh
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
@@ -62,7 +64,9 @@ jobs:
         run: |
           set -euo pipefail
           exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/rust-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --nocapture
+          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi3-native-duplex.log"
+          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi3-native-duplex.log"
+          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi3-native-duplex.log"
       - name: Package verified library internally and test clean consumer
         run: |
           set -euo pipefail
@@ -84,5 +88,7 @@ jobs:
           PYVERIFY
           cargo +1.96.0 test --features native --locked --offline --test synthetic_duplex --no-run --message-format=json > "$RUNNER_TEMP/clean-test-artifact.jsonl"
           exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/clean-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --nocapture
+          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi3-clean-duplex.log"
+          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi3-clean-duplex.log"
+          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi3-clean-duplex.log"
       - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"

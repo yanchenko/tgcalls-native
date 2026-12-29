@@ -185,6 +185,35 @@ impl Call {
         status(unsafe { sys::tgn_push_pcm(self.ptr.as_ptr(), frame.as_ptr(), frame.len()) })
     }
 
+    /// Queue one copied 10ms TX frame and return its nonzero call-local
+    /// sequence. Full rejects the offered frame, with no receipt.
+    pub fn push_pcm_tracked(&mut self, frame: &crate::PcmFrame) -> Result<u64, Error> {
+        let mut sequence = 0;
+        // SAFETY: exclusive live handle, nonoverlapping valid buffers.
+        status(unsafe {
+            sys::tgn_push_pcm_tracked(
+                self.ptr.as_ptr(),
+                frame.as_ptr(),
+                frame.len(),
+                &mut sequence,
+            )
+        })?;
+        if sequence == 0 {
+            return Err(Error::NativeFailure);
+        }
+        Ok(sequence)
+    }
+
+    /// Last sequential TX frame copied out by the native recording callback
+    /// (zero before any). Local queue consumption, not remote hearing,
+    /// packet delivery or an encoder ACK. Terminal error invalidates receipt.
+    pub fn tx_consumed_sequence(&mut self) -> Result<u64, Error> {
+        let mut sequence = 0;
+        // SAFETY: exclusive live handle and writable out parameter.
+        status(unsafe { sys::tgn_tx_consumed_sequence(self.ptr.as_ptr(), &mut sequence) })?;
+        Ok(sequence)
+    }
+
     /// Copy the next rendered frame. The native receive queue drops its oldest
     /// audio frame under backpressure; signals instead fail closed on overflow.
     pub fn pop_pcm(&mut self) -> Result<Option<crate::PcmFrame>, Error> {

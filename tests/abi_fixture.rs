@@ -104,3 +104,23 @@ fn capture_freshness_metadata_and_gaps_across_abi() {
         Err(Error::Closed)
     );
 }
+
+#[test]
+#[ignore = "must use explicit isolated C ABI fixture, never real native library"]
+fn tx_receipt_only_advances_on_simulated_callback_and_revokes_on_stop() {
+    let mut call = Call::new(config("11.0.0")).unwrap();
+    assert_eq!(call.tx_consumed_sequence(), Ok(0));
+    assert_eq!(call.push_pcm_tracked(&[1; 480]), Ok(1));
+    assert_eq!(call.tx_consumed_sequence(), Ok(0));
+    assert_eq!(call.push_pcm_tracked(&[2; 480]), Err(Error::Full));
+    assert_eq!(call.tx_consumed_sequence(), Ok(0));
+    assert_eq!(call.pop_pcm(), Ok(Some([1; 480])));
+    assert_eq!(call.tx_consumed_sequence(), Ok(1));
+    call.push_pcm(&[2; 480]).unwrap();
+    assert_eq!(call.pop_pcm(), Ok(Some([2; 480])));
+    assert_eq!(call.tx_consumed_sequence(), Ok(2));
+    assert_eq!(call.push_pcm_tracked(&[3; 480]), Ok(3));
+    call.stop(Duration::from_millis(100)).unwrap();
+    assert_eq!(call.tx_consumed_sequence(), Err(Error::Closed));
+    assert_eq!(call.push_pcm_tracked(&[4; 480]), Err(Error::Closed));
+}
