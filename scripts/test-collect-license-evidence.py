@@ -11,6 +11,24 @@ spec.loader.exec_module(m)
 
 
 class EvidenceFixture(unittest.TestCase):
+    def test_exact_ffmpeg_scratch_vs_install_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = pathlib.Path(tmp)
+            build = harness / "bazel-bin/submodules/ffmpeg/build"
+            scratch = build / "scratch/linux_arm64"
+            thin = build / "thin/linux_arm64"
+            (scratch / "ffbuild").mkdir(parents=True)
+            thin.mkdir(parents=True)
+            for name in ("config.h", "config_components.h", "ffbuild/config.mak"):
+                (scratch / name).write_text("configured")
+            (thin / "configured_marker").write_text("flags")
+            self.assertEqual(m.ffmpeg_config_paths(harness)["config.h"], scratch / "config.h")
+            # Installed directory cannot substitute the actual configured build.
+            (scratch / "config.h").unlink()
+            (thin / "config.h").write_text("wrong")
+            with self.assertRaisesRegex(ValueError, "missing generated FFmpeg config.h"):
+                m.ffmpeg_config_paths(harness)
+
     def test_notice_discovery_and_selected_clean_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp)

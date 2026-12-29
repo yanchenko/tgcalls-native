@@ -130,3 +130,23 @@ The source archives and raw maps are runner-local; no upload is enabled
 in this candidate, including source. An independently reviewed later
 source-only delivery mechanism and distribution approval are necessary
 before a downloadable native binary can be produced. No release.
+
+### Diagnostic run 52550955741: native green, evidence collection failed
+
+Run [52550955741](https://github.com/yanchenko/tgcalls-native/actions/runs/52550955741)
+job 162592860531 on 680edfd8 passed CLI (982/981 audible frames),
+native build/exports/test, and fresh unpacked consumer test. The library
+was 81,367,280 bytes and the internal archive 19,167,883 bytes (SHA256
+63e68472cd2cac08ee59c8ba09a511d1c13910d86d08f097d47e70631e580689).
+Final evidence collector failed at the assertion for config.h; no final
+source manifest or FFmpeg/license data persisted. Link map existence and
+source archive commands had already passed, but map contents and license
+closure remain unverified.
+
+Exact pinned build script blob 5015e7489a79430dfa91fbeca5b81bec9c3c9350,
+lines 123–124: config runs in `$SCRATCH/$RAW_ARCH`;
+line 175: marker lives in `$THIN/$RAW_ARCH`, the install prefix.
+Correct collector selects `build/scratch/linux_arm64` actual config files
+and `build/thin/linux_arm64/configured_marker` separately. Fixture tests
+the distinction and fails closed if actual config is absent. This is a
+source-only test correction, not new CI or license approval.

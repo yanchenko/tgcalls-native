@@ -74,6 +74,20 @@ def notice_index(directory, label, paths=None):
     return sorted(results, key=lambda x: x["path"])
 
 
+def ffmpeg_config_paths(harness):
+    # Pinned build-ffmpeg-bazel.sh blob 5015e74: configure in scratch,
+    # installation prefix/marker in thin. Linux ARM64 is the only CI target.
+    build = pathlib.Path(harness) / "bazel-bin/submodules/ffmpeg/build"
+    scratch = build / "scratch/linux_arm64"
+    result = {name: scratch / name for name in
+              ("config.h", "config_components.h", "ffbuild/config.mak")}
+    result["configured_marker"] = build / "thin/linux_arm64/configured_marker"
+    for name, path in result.items():
+        if not path.is_file():
+            raise ValueError(f"missing generated FFmpeg {name}: {path.relative_to(build)}")
+    return result
+
+
 def main(harness, destination):
     harness, dest = pathlib.Path(harness).resolve(), pathlib.Path(destination)
     dest.mkdir()
@@ -117,14 +131,11 @@ def main(harness, destination):
     linkmap = harness / "local_tgcalls_native/native-shim.linkmap"
     assert linkmap.is_file() and linkmap.stat().st_size > 0
     shutil.copyfile(linkmap, dest / "native-shim.linkmap")
-    # Actual FFmpeg genrule build directory. No config logs or environment capture.
-    ff = harness / "bazel-bin/submodules/ffmpeg/build/thin"
-    configs = sorted(ff.glob("*/config.h"))
-    assert len(configs) == 1, "expected one generated FFmpeg config.h"
-    conf = configs[0]
-    for name in ("config.h", "config_components.h", "ffbuild/config.mak", "configured_marker"):
-        source = conf.parent / name
-        assert source.is_file(), name
+    # Pinned build script pushes into SCRATCH/$RAW_ARCH to configure;
+    # THIN/$RAW_ARCH is only the install prefix and marker location.
+    cfg = ffmpeg_config_paths(harness)
+    conf = cfg["config.h"]
+    for name, source in cfg.items():
         shutil.copyfile(source, dest / ("ffmpeg-" + name.replace("/", "-")))
     actual = [line for line in conf.read_text().splitlines()
               if re.fullmatch(r"#define CONFIG_(GPL|NONFREE|VERSION3) [01]", line)]
