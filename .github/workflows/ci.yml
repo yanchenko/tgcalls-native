@@ -1,6 +1,7 @@
 name: Rust source and isolated C ABI fixture
 on:
   push:
+    branches-ignore: [diagnostic/linux-native]
   pull_request:
   workflow_dispatch:
 permissions:
