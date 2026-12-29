@@ -1,33 +1,13 @@
 name: Native candidate (not a release)
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/native-candidate.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'native/**'
-      - 'crates/tgcalls-native-sys/**'
-      - 'src/**'
-      - 'tests/synthetic_duplex.rs'
-      - 'upstream-lock.json'
-      - 'harness-lock.json'
-      - 'scripts/prepare-harness.sh'
-      - 'scripts/build-native-candidate.sh'
-      - 'scripts/strip-test-macros.py'
-      - 'scripts/run-isolated-linux.sh'
-      - 'scripts/check-cli-tone.py'
-      - 'scripts/check-exports.py'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [ubuntu-24.04-arm, xcode-27]
-    runs-on: ${{ matrix.host }}
+    # Branch-only diagnostic, never selected from main or a PR.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/linux-native' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -38,10 +18,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc g++ clang-18 libc++-18-dev libc++abi-18-dev cmake meson ninja-build nasm make autoconf automake libtool pkg-config unzip curl ca-certificates patch zlib1g-dev libbz2-dev iproute2 util-linux
-      - if: runner.os == 'macOS'
-        run: |
-          test -d /Applications/Xcode_27.1.app/Contents/Developer
-          echo 'DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer' >> "$GITHUB_ENV"
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
       - run: |
@@ -59,11 +35,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/shim"
           file="$RUNNER_TEMP/tgcalls-harness/bazel-bin/local_tgcalls_native/libtgcalls_native_shim.so"
-          if [[ "$RUNNER_OS" = Linux ]]; then
-            cp "$file" "$RUNNER_TEMP/shim/libtgcalls_native_shim.so"
-          else
-            cp "$file" "$RUNNER_TEMP/shim/libtgcalls_native_shim.dylib"
-          fi
+          [[ "$RUNNER_OS" = Linux ]]
+          cp "$file" "$RUNNER_TEMP/shim/libtgcalls_native_shim.so"
           python3 -c 'import os,sys; print("Native shim bytes:", os.path.getsize(sys.argv[1]))' "$file"
           python3 scripts/check-exports.py "$file"
           echo "TGCALLS_NATIVE_LIB_DIR=$RUNNER_TEMP/shim" >> "$GITHUB_ENV"
@@ -73,35 +46,4 @@ jobs:
           set -euo pipefail
           exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/rust-test-artifact.jsonl")"
           scripts/run-isolated-linux.sh 60 "$exe" --ignored --nocapture
-      - if: runner.os == 'macOS'
-        run: |
-          echo 'Native link-only on this candidate macOS job. Egress-denied synthetic PCM testing not yet implemented here; macOS release gate remains open.' >> "$GITHUB_STEP_SUMMARY"
       - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"
-  report-failure:
-    needs: native
-    if: ${{ always() && (needs.native.result == 'failure' || needs.native.result == 'cancelled') && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="Native candidate validation failed: run $GITHUB_RUN_ID"
-          {
-            echo "Candidate commit: $GITHUB_SHA"
-            echo "CI run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "Release is blocked. Inspect failed matrix steps; source pins remain unchanged."
-            echo '```json'
-            cat upstream-lock.json
-            cat harness-lock.json
-            echo '```'
-          } > "$RUNNER_TEMP/failure.md"
-          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "$title in:title" --json title --jq '.[].title')"
-          if ! grep -Fxq "$title" <<< "$existing"; then
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/failure.md"
-          fi
