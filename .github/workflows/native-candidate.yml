@@ -1,90 +1,40 @@
 name: Native candidate (not a release)
 on:
-  push:
-    branches: [diagnostic/linux-native]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  native:
-    # Branch-only diagnostic, never selected from main or a PR.
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/diagnostic/linux-native' }}
-    runs-on: ubuntu-24.04-arm
+  mac-loader:
+    # DO NOT dispatch without explicit authorization. No automatic native Mac retry.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prototype/macos-consumer' }}
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.96.0 --profile minimal
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc g++ clang-18 libc++-18-dev libc++abi-18-dev cmake meson ninja-build nasm make autoconf automake libtool pkg-config unzip curl ca-certificates patch zlib1g-dev libbz2-dev iproute2 util-linux
-      # Fast and fail-closed transport preflight before the expensive native build.
       - run: |
-          scripts/run-isolated-linux.sh 5 python3 -c 'import socket; r=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); r.bind(("192.0.2.1",0)); r.settimeout(1); s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("192.0.2.1",0)); s.sendto(b"synthetic",r.getsockname()); assert r.recv(20)==b"synthetic"; print("PASS isolated non-loopback UDP")'
+          set -euo pipefail
+          [[ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]]
+          test -d /Applications/Xcode_27.1.app/Contents/Developer
+          echo 'DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer' >> "$GITHUB_ENV"
+      - run: |
+          set -euo pipefail
+          command -v cmake
+          command -v ninja
+          command -v pkg-config
+          command -v xcrun
+          # Pinned dav1d build requires Meson; runner image doesn't list it.
+          python3.12 -m venv "$RUNNER_TEMP/meson-env"
+          "$RUNNER_TEMP/meson-env/bin/python" -m pip install --disable-pip-version-check meson==1.9.1
+          echo "$RUNNER_TEMP/meson-env/bin" >> "$GITHUB_PATH"
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
-      - run: |
-          python3 -c 'import os,sys; print("Official CLI bytes:", os.path.getsize(sys.argv[1]))' "$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"
-      - if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          cli="$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"
-          # Synthetic-only log: preserve output and actual command exit status.
-          # pipefail ensures tee cannot turn a failed CLI into a pass.
-          if scripts/run-isolated-linux.sh 50 "$cli" --mode p2p --version 11.0.0 --version2 11.0.0 --duration 10 --log-file "$RUNNER_TEMP/official-rtc.log" 2>&1 | tee "$RUNNER_TEMP/official-cli.log"; then
-            python3 scripts/check-cli-tone.py "$RUNNER_TEMP/official-cli.log"
-          else
-            rc=$?
-            # This is synthetic-only RTC output, never a real account or peer.
-            if [[ -f "$RUNNER_TEMP/official-rtc.log" ]]; then tail -n 300 "$RUNNER_TEMP/official-rtc.log"; fi
-            exit "$rc"
-          fi
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" shim
       - run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/shim"
-          file="$RUNNER_TEMP/tgcalls-harness/bazel-bin/local_tgcalls_native/libtgcalls_native_shim.so"
-          [[ "$RUNNER_OS" = Linux ]]
-          cp "$file" "$RUNNER_TEMP/shim/libtgcalls_native_shim.so"
-          python3 -c 'import os,sys; print("Native shim bytes:", os.path.getsize(sys.argv[1]))' "$file"
-          python3 scripts/check-exports.py "$file"
-          echo "TGCALLS_NATIVE_LIB_DIR=$RUNNER_TEMP/shim" >> "$GITHUB_ENV"
-      - run: cargo +1.96.0 test --features native --locked --offline --test synthetic_duplex --no-run --message-format=json > "$RUNNER_TEMP/rust-test-artifact.jsonl"
-      - if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/rust-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --nocapture
-      - name: Package verified library internally and test clean consumer
-        run: |
-          set -euo pipefail
-          python3 scripts/test-package-native.py
-          python3 scripts/package-native.py "$TGCALLS_NATIVE_LIB_DIR/libtgcalls_native_shim.so" "$RUNNER_TEMP/tgcalls-linux-arm64.tar.gz"
-          mkdir "$RUNNER_TEMP/consumer-package" "$RUNNER_TEMP/consumer-source"
-          tar -xzf "$RUNNER_TEMP/tgcalls-linux-arm64.tar.gz" -C "$RUNNER_TEMP/consumer-package"
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/consumer-source"
-          cd "$RUNNER_TEMP/consumer-source"
-          export TGCALLS_NATIVE_LIB_DIR="$RUNNER_TEMP/consumer-package"
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/clean-consumer-target"
-          python3 - <<'PYVERIFY'
-          import hashlib,json,os,pathlib
-          root=pathlib.Path(os.environ["TGCALLS_NATIVE_LIB_DIR"])
-          manifest=json.loads((root/"manifest.json").read_text())
-          for name,expected in manifest["files_sha256"].items():
-              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected
-          print("PASS internal artifact content verification")
-          PYVERIFY
-          cargo +1.96.0 test --features native --locked --offline --test synthetic_duplex --no-run --message-format=json > "$RUNNER_TEMP/clean-test-artifact.jsonl"
-          exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/clean-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --nocapture
-      - name: Record exact link graph for independent distribution review
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/tgcalls-harness"
-          # The build script captured aquery under the same compiler env.
-          python3 scripts/link-input-inventory.py "$dir/native-link-graph.json"
-          git -C "$dir" submodule status --recursive
-          echo 'Internal validation only. Corresponding-source/notice audit required before any binary upload.' >> "$GITHUB_STEP_SUMMARY"
-      - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"
+          mkdir "$RUNNER_TEMP/shim"
+          cp "$RUNNER_TEMP/tgcalls-harness/bazel-bin/local_tgcalls_native/libtgcalls_native_shim.so" "$RUNNER_TEMP/shim/libtgcalls_native_shim.dylib"
+          scripts/verify-macos-consumer.sh "$RUNNER_TEMP/shim/libtgcalls_native_shim.dylib"
+      - run: echo 'Mac loader only; no synthetic PCM, no live account or native artifact upload. Release gate unchanged.' >> "$GITHUB_STEP_SUMMARY"
