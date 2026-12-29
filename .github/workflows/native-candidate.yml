@@ -44,11 +44,15 @@ jobs:
           echo 'DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer' >> "$GITHUB_ENV"
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
+      - run: |
+          python3 -c 'import os,sys; print("Official CLI bytes:", os.path.getsize(sys.argv[1]))' "$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"
       - if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           cli="$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"
-          scripts/run-isolated-linux.sh 50 "$cli" --mode p2p --version 11.0.0 --version2 11.0.0 --duration 10 > "$RUNNER_TEMP/official-cli.log" 2>&1
+          # Synthetic-only log: preserve output and actual command exit status.
+          # pipefail ensures tee cannot turn a failed CLI into a pass.
+          scripts/run-isolated-linux.sh 50 "$cli" --mode p2p --version 11.0.0 --version2 11.0.0 --duration 10 2>&1 | tee "$RUNNER_TEMP/official-cli.log"
           python3 scripts/check-cli-tone.py "$RUNNER_TEMP/official-cli.log"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" shim
       - run: |
@@ -60,6 +64,7 @@ jobs:
           else
             cp "$file" "$RUNNER_TEMP/shim/libtgcalls_native_shim.dylib"
           fi
+          python3 -c 'import os,sys; print("Native shim bytes:", os.path.getsize(sys.argv[1]))' "$file"
           python3 scripts/check-exports.py "$file"
           echo "TGCALLS_NATIVE_LIB_DIR=$RUNNER_TEMP/shim" >> "$GITHUB_ENV"
       - run: cargo +1.96.0 test --features native --locked --offline --test synthetic_duplex --no-run --message-format=json > "$RUNNER_TEMP/rust-test-artifact.jsonl"
@@ -74,7 +79,7 @@ jobs:
       - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"
   report-failure:
     needs: native
-    if: failure()
+    if: ${{ always() && (needs.native.result == 'failure' || needs.native.result == 'cancelled') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

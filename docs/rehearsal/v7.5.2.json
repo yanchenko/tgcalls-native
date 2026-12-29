@@ -1,0 +1,15 @@
+{
+  "desktop": {
+    "repository": "https://github.com/telegramdesktop/tdesktop.git",
+    "tag": "v7.5.2",
+    "commit": "1044202c31df95c49a2773fddca6ddb8797b0048"
+  },
+  "tgcalls": {
+    "repository": "https://github.com/TelegramMessenger/tgcalls.git",
+    "commit": "1559f6d02deec2b4270cbda62d3e778d841a8eaf"
+  },
+  "desktop_webrtc": {
+    "repository": "https://github.com/desktop-app/tg_owt.git",
+    "commit": "3c0cd50d09e268004a9b83702692760da415e3e4"
+  }
+}
