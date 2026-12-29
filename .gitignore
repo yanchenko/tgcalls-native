@@ -2,3 +2,4 @@
 /native-build/
 /upstream/
 *.log
+__pycache__/

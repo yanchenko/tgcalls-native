@@ -1,0 +1,17 @@
+# Consumer boundary: standalone library and optional process
+
+The direct Rust API in this project is intended for a separately marked experimental integration and standalone clients. It is LGPL-3.0-only. Do not add it by default to ZeroClaw's Cargo graph, assume the ZeroClaw dependency allowlist accepts it, or distribute combined binaries without permission and a licensing review. A local explicitly opted-in experiment is distinct from a supported distribution. No ZeroClaw code is included here.
+
+A normal ZeroClaw build remains native-free with respect to this integration: no tgcalls-native or tgcalls-native-sys dependency, no C++ compiler/WebRTC, no downloaded shared library. An experimental direct adapter explicitly enables its native feature in its own build and supplies the release-pinned dynamic shim. The caller owns TDLib signaling, account/peer authorization, actual call-key negotiation, Gemini broker, and exact call generation; this library sees only a verified call's key and signaling packets.
+
+If process isolation becomes necessary, an optional separately compiled companion may host the same Rust API. The following is a proposed *future* versioned private IPC contract, not an implemented service:
+
+- Parent starts subprocess with an inherited private duplex socket or two pipe descriptors, not a public listener. No credentials in args or environment. Version handshake binds exact protocol/build revision and negotiated PCM format.
+- Exactly one active call generation. Frames carry explicit message type, generation, sequence and bounded payload length. Unknown versions, invalid lengths, out-of-order or stale commands fail closed.
+- START accepts only a verified call's configured reference protocol and 256-byte key, direction and negotiated ICE server metadata. Raw account sessions, generic RPC, arbitrary files/URLs, and authentication requests do not cross the boundary.
+- Bounded audio in/out: 480 samples of signed 16-bit little-endian mono at 48 kHz per frame, explicit backpressure, no allocation based on untrusted length. Bounded signaling packet (64 KiB) and bounded pending queue, state transitions, terminal exhaustion/refusal reported explicitly.
+- STOP closes input/output admission for the exact generation. No later frames or signaling are delivered through that IPC generation; this is not a claim that an already-accepted upstream network frame can be retracted. Stop acknowledgement is after native completion. Caller uses a wall-clock watchdog spanning both command submission and completion; kill/reap unresponsive child and never reuse its generation.
+- Owner-only authorization and consent revocation remain in the parent's dispatcher, not a raw incoming phone call event. No autonomous reconnect or automatic retries after an uncertain outcome. Logs omit credentials, PCM, signaling packets and personally identifying chat contents.
+- Sidecar's LGPL notices, source, replacement/relinking and third-party dependency terms remain applicable. The separate process is a deployment/lifetime boundary, not a license loophole. Obtain maintainers' approval before any distribution.
+
+The native wrapper owns an internal C++ callback queue; the downstream upstream engine has its own queues. There is no realtime SLA, no guarantee of wall deadline for direct STOP, and no proof of remote audio retraction. Direct native use must be supervised where a bounded teardown is required.

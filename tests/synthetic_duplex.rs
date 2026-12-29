@@ -56,7 +56,9 @@ fn official_reference_engine_distinct_two_way_audio() {
             both_established = true;
         }
         for result in [a.push_pcm(&tone(400., tick)), b.push_pcm(&tone(700., tick))] {
-            if let Err(error) = result { assert_eq!(error, Error::Full); }
+            if let Err(error) = result {
+                assert_eq!(error, Error::Full);
+            }
         }
         while let Some(frame) = a.pop_pcm().unwrap() {
             if energy(&frame, 700.) > 200. && energy(&frame, 700.) > 3. * energy(&frame, 400.) {
@@ -68,12 +70,17 @@ fn official_reference_engine_distinct_two_way_audio() {
                 received_b += 1;
             }
         }
-        if both_established && received_a >= 30 && received_b >= 30 { break; }
+        if both_established && received_a >= 30 && received_b >= 30 {
+            break;
+        }
         tick += 1;
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     }
     assert!(both_established, "both peers must establish");
-    assert!(received_a >= 30 && received_b >= 30, "opposite tone received: {received_a}/{received_b}");
+    assert!(
+        received_a >= 30 && received_b >= 30,
+        "opposite tone received: {received_a}/{received_b}"
+    );
     let first = a.stop(Duration::from_secs(5));
     let second = b.stop(Duration::from_secs(5));
     assert_eq!(a.push_pcm(&[0; 480]), Err(Error::Closed));

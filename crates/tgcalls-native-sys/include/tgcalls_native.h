@@ -15,6 +15,12 @@ extern "C" {
 #define TGN_ABI_VERSION 1
 #define TGN_PCM_SAMPLES 480
 #define TGN_MAX_SIGNAL_BYTES 65536
+/* Single owning thread for all functions on one call. No concurrent calls
+ * or destroy, no use after destroy; input buffers must remain valid for the
+ * duration of the function. Create copies inputs; returned frame/packet
+ * bytes are copied into caller-owned buffers. A stop timeout counts from
+ * after stop submission, not a hard overall wall-clock deadline. Destroy
+ * waits for completion; a supervisor is required for a bounded teardown. */
 typedef struct tgn_call tgn_call;
 typedef struct {
     uint8_t id;

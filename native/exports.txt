@@ -1,0 +1,10 @@
+_tgn_abi_version
+_tgn_supported_version
+_tgn_create
+_tgn_push_pcm
+_tgn_pop_pcm
+_tgn_receive_signaling
+_tgn_pop_signaling
+_tgn_state
+_tgn_stop
+_tgn_destroy

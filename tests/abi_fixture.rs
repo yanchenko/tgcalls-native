@@ -41,7 +41,10 @@ fn copied_frames_signals_status_and_stop_are_sound_across_c_abi() {
     assert_eq!(call.pop_pcm(), Ok(Some([123; 480])));
     assert_eq!(call.pop_pcm(), Ok(None));
     assert_eq!(call.receive_signaling(&[]), Err(Error::InvalidInput));
-    assert_eq!(call.receive_signaling(&vec![0u8; 65_537]), Err(Error::InvalidInput));
+    assert_eq!(
+        call.receive_signaling(&vec![0u8; 65_537]),
+        Err(Error::InvalidInput)
+    );
     let mut packet = vec![1, 2, 3];
     call.receive_signaling(&packet).unwrap();
     packet.clear();

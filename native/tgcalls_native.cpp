@@ -193,6 +193,10 @@ extern "C" int tgn_create(const tgn_config *config, tgn_call **out) {
         tgcalls::FakeAudioDeviceModule::Options audio{};
         audio.samples_per_sec = sample_rate;
         audio.num_channels = 1;
+        // Match official host CLI: disable the voice engine's built-in
+        // EC/AGC/NS processing for supplied digital PCM. The producer owns
+        // any preprocessing and must not assume microphone echo cancellation.
+        audio.reports_builtin_processing = true;
         tgcalls::Descriptor descriptor{
             .version = config->version,
             .config = {

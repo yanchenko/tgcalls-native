@@ -50,7 +50,12 @@ unsafe extern "C" {
     pub fn tgn_push_pcm(call: *mut Call, samples: *const i16, len: usize) -> c_int;
     pub fn tgn_pop_pcm(call: *mut Call, samples: *mut i16, len: usize) -> c_int;
     pub fn tgn_receive_signaling(call: *mut Call, data: *const u8, len: usize) -> c_int;
-    pub fn tgn_pop_signaling(call: *mut Call, data: *mut u8, cap: usize, written: *mut usize) -> c_int;
+    pub fn tgn_pop_signaling(
+        call: *mut Call,
+        data: *mut u8,
+        cap: usize,
+        written: *mut usize,
+    ) -> c_int;
     pub fn tgn_state(call: *mut Call, out: *mut c_int) -> c_int;
     pub fn tgn_stop(call: *mut Call, timeout_ms: u32) -> c_int;
     pub fn tgn_destroy(call: *mut Call);

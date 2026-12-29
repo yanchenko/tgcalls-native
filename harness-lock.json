@@ -1,0 +1,14 @@
+{
+  "status": "candidate-unbuilt",
+  "repository": "https://github.com/TelegramMessenger/Telegram-iOS.git",
+  "commit": "4ebd2faeb33c45802e64a49be1de3fe968aa9f1b",
+  "original_tgcalls": "9437d612ae67620d25ae5cbd96c91ed0f831ed5a",
+  "webrtc": "f52456fd658c01de0551d23a44ebfffe0f35c128",
+  "build_blob": "1e509543adc04c641ce8f92101ff175514cab090",
+  "module_blob": "89cd3f368a3a8a5137c4f9aae75c2a7c9fc2249c",
+  "bazel": {
+    "version": "9.2.0",
+    "linux-arm64-sha256": "049dd21f40ad979db11c3ee68c96a42ce75f1185e69ac61ab20de1501427a410",
+    "darwin-arm64-sha256": "dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6"
+  }
+}

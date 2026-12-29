@@ -1,0 +1,14 @@
+{
+    global:
+        tgn_abi_version;
+        tgn_supported_version;
+        tgn_create;
+        tgn_push_pcm;
+        tgn_pop_pcm;
+        tgn_receive_signaling;
+        tgn_pop_signaling;
+        tgn_state;
+        tgn_stop;
+        tgn_destroy;
+    local: *;
+};

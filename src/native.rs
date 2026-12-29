@@ -103,18 +103,25 @@ impl Call {
             return Err(Error::InvalidInput);
         }
         let version = cstring(config.version, 64)?;
-        let owned: Vec<OwnedServer> = config.servers.iter().map(|s| {
-            if s.host.is_empty() || s.port == 0 {
-                return Err(Error::InvalidInput);
-            }
-            Ok(OwnedServer {
-                host: cstring(s.host, 255)?,
-                login: cstring(s.login, 1024)?,
-                password: cstring(s.password, 1024)?,
+        let owned: Vec<OwnedServer> = config
+            .servers
+            .iter()
+            .map(|s| {
+                if s.host.is_empty() || s.port == 0 {
+                    return Err(Error::InvalidInput);
+                }
+                Ok(OwnedServer {
+                    host: cstring(s.host, 255)?,
+                    login: cstring(s.login, 1024)?,
+                    password: cstring(s.password, 1024)?,
+                })
             })
-        }).collect::<Result<_, Error>>()?;
-        let servers: Vec<sys::RtcServer> = config.servers.iter().zip(&owned).map(|(s, o)| {
-            sys::RtcServer {
+            .collect::<Result<_, Error>>()?;
+        let servers: Vec<sys::RtcServer> = config
+            .servers
+            .iter()
+            .zip(&owned)
+            .map(|(s, o)| sys::RtcServer {
                 id: s.id,
                 host: o.host.as_ptr(),
                 port: s.port,
@@ -122,8 +129,8 @@ impl Call {
                 password: o.password.as_ptr(),
                 is_turn: u8::from(s.is_turn),
                 is_tcp: u8::from(s.is_tcp),
-            }
-        }).collect();
+            })
+            .collect();
         // SAFETY: no arguments; checks the ABI before any other call.
         if unsafe { sys::tgn_abi_version() } != sys::ABI_VERSION {
             return Err(Error::AbiMismatch);
@@ -149,7 +156,10 @@ impl Call {
         // all input into C++ owned storage before returning; out is writable.
         status(unsafe { sys::tgn_create(&raw, &mut ptr) })?;
         let ptr = NonNull::new(ptr).ok_or(Error::NativeFailure)?;
-        Ok(Self { ptr, _thread: PhantomData })
+        Ok(Self {
+            ptr,
+            _thread: PhantomData,
+        })
     }
 
     /// Queue one 10-ms capture frame. A full queue is explicit, never blocking.
@@ -163,8 +173,11 @@ impl Call {
     pub fn pop_pcm(&mut self) -> Result<Option<crate::PcmFrame>, Error> {
         let mut frame = [0; crate::PCM_SAMPLES];
         // SAFETY: valid exclusive handle and initialized writable frame.
-        let result = unsafe { sys::tgn_pop_pcm(self.ptr.as_ptr(), frame.as_mut_ptr(), frame.len()) };
-        if result == sys::EMPTY { return Ok(None); }
+        let result =
+            unsafe { sys::tgn_pop_pcm(self.ptr.as_ptr(), frame.as_mut_ptr(), frame.len()) };
+        if result == sys::EMPTY {
+            return Ok(None);
+        }
         status(result)?;
         Ok(Some(frame))
     }
@@ -182,8 +195,17 @@ impl Call {
         let mut data = vec![0; sys::MAX_SIGNAL_BYTES];
         let mut written = 0;
         // SAFETY: valid owned handle and writable initialized buffer.
-        let result = unsafe { sys::tgn_pop_signaling(self.ptr.as_ptr(), data.as_mut_ptr(), data.len(), &mut written) };
-        if result == sys::EMPTY { return Ok(None); }
+        let result = unsafe {
+            sys::tgn_pop_signaling(
+                self.ptr.as_ptr(),
+                data.as_mut_ptr(),
+                data.len(),
+                &mut written,
+            )
+        };
+        if result == sys::EMPTY {
+            return Ok(None);
+        }
         status(result)?;
         if written == 0 || written > data.len() {
             return Err(Error::NativeFailure);
@@ -207,7 +229,9 @@ impl Call {
         }
     }
 
-    /// Request stop, clear queued PCM/signals and wait at most timeout.
+    /// Request stop and clear queued PCM/signals. Wait at most timeout after
+    /// the synchronous native stop request returns; this is not a hard
+    /// overall wall-clock deadline.
     /// A timeout never reopens the call; the caller can retry waiting.
     pub fn stop(&mut self, timeout: Duration) -> Result<(), Error> {
         let ms = u32::try_from(timeout.as_millis()).map_err(|_| Error::InvalidInput)?;

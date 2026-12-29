@@ -1,6 +1,6 @@
 // TEST ONLY. Deterministic C ABI fixture: NOT a Telegram implementation.
 // Only linked by scripts/test-abi-fixture.sh into a private test directory.
-#include "../tgcalls_native.h"
+#include "tgcalls_native.h"
 #include <stdlib.h>
 #include <string.h>
 

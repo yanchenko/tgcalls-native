@@ -14,6 +14,8 @@ The default build never downloads or links native libraries:
 
 ```sh
 cargo test --workspace --locked
+# Explicit C ABI fixture (NOT the native Telegram engine):
+scripts/test-abi-fixture.sh
 ```
 
 Once the native shim has been built and validated with the recorded upstream dependency graph:
@@ -23,10 +25,12 @@ export TGCALLS_NATIVE_LIB_DIR=/absolute/path/to/shim-libraries
 # Library loader path must reference the same validated library.
 export LD_LIBRARY_PATH="$TGCALLS_NATIVE_LIB_DIR"
 cargo test --features native --locked
-cargo test --features native --test synthetic_duplex -- --ignored --nocapture
+# The hosted Linux candidate workflow runs the actual two-way audio test
+# under a no-egress network namespace and external watchdog.
+# Do not run live/account tests; see docs/RELEASE-GATES.md.
 ```
 
-On macOS use `DYLD_LIBRARY_PATH` instead. The native feature is deliberately opt-in. It requires a local dynamic shim; Cargo does not download a binary or execute an external package manager. Do not use an untrusted shared library.
+On macOS use `DYLD_LIBRARY_PATH` instead. Native ARM64 CI is a candidate trial, not a supported build yet; Linux x86_64 is not supported by this harness graph. The native feature is deliberately opt-in. It requires a local dynamic shim; Cargo does not download a binary or execute an external package manager. Do not use an untrusted shared library.
 
 An actual usage integration must handle Telegram's authorization, call signaling, verified peer and key agreement separately. Never pass live credentials to the synthetic duplex test. The initial safe API intentionally does not expose all upstream engines or group/video APIs.
 
