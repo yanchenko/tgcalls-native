@@ -20,6 +20,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc g++ clang-18 libc++-18-dev libc++abi-18-dev cmake meson ninja-build nasm make autoconf automake libtool pkg-config unzip curl ca-certificates patch zlib1g-dev libbz2-dev iproute2 util-linux
+      # Fast and fail-closed transport preflight before the expensive native build.
+      - run: |
+          scripts/run-isolated-linux.sh 5 python3 -c 'import socket; r=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); r.bind(("192.0.2.1",0)); r.settimeout(1); s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("192.0.2.1",0)); s.sendto(b"synthetic",r.getsockname()); assert r.recv(20)==b"synthetic"; print("PASS isolated non-loopback UDP")'
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
       - run: |
@@ -30,8 +33,14 @@ jobs:
           cli="$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"
           # Synthetic-only log: preserve output and actual command exit status.
           # pipefail ensures tee cannot turn a failed CLI into a pass.
-          scripts/run-isolated-linux.sh 50 "$cli" --mode p2p --version 11.0.0 --version2 11.0.0 --duration 10 2>&1 | tee "$RUNNER_TEMP/official-cli.log"
-          python3 scripts/check-cli-tone.py "$RUNNER_TEMP/official-cli.log"
+          if scripts/run-isolated-linux.sh 50 "$cli" --mode p2p --version 11.0.0 --version2 11.0.0 --duration 10 --log-file "$RUNNER_TEMP/official-rtc.log" 2>&1 | tee "$RUNNER_TEMP/official-cli.log"; then
+            python3 scripts/check-cli-tone.py "$RUNNER_TEMP/official-cli.log"
+          else
+            rc=$?
+            # This is synthetic-only RTC output, never a real account or peer.
+            if [[ -f "$RUNNER_TEMP/official-rtc.log" ]]; then tail -n 300 "$RUNNER_TEMP/official-rtc.log"; fi
+            exit "$rc"
+          fi
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" shim
       - run: |
           set -euo pipefail
