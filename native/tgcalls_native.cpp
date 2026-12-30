@@ -1,6 +1,7 @@
 #include "tgcalls_native.h"
 #include "capture_queue.h"
 #include "tx_queue.h"
+#include "audio_cadence.h"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +12,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "Instance.h"
@@ -169,6 +172,17 @@ extern "C" int tgn_create(const tgn_config *config, tgn_call **out) {
         tgcalls::FakeAudioDeviceModule::Options audio{};
         audio.samples_per_sec = sample_rate;
         audio.num_channels = 1;
+        // The official fake device's default adds callback execution time
+        // to each sleep. Use its public scheduler hook for the same Task
+        // lifetime with absolute monotonic cadence, on each device thread.
+        audio.scheduler_ = [](tgcalls::FakeAudioDeviceModule::Task task) {
+            std::thread([task = std::move(task)]() mutable {
+                tgn::run_audio_cadence(
+                    task,
+                    [] { return std::chrono::steady_clock::now(); },
+                    [](auto deadline) { std::this_thread::sleep_until(deadline); });
+            }).detach();
+        };
         // Match official host CLI: disable the voice engine's built-in
         // EC/AGC/NS processing for supplied digital PCM. The producer owns
         // any preprocessing and must not assume microphone echo cancellation.

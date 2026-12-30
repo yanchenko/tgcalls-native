@@ -30,6 +30,8 @@ jobs:
           "$RUNNER_TEMP/capture-freshness-test"
           c++ -std=c++17 -Wall -Wextra -Werror -Inative -Icrates/tgcalls-native-sys/include native/tests/tx_consumption.cpp -o "$RUNNER_TEMP/tx-consumption-test"
           "$RUNNER_TEMP/tx-consumption-test"
+          c++ -std=c++17 -Wall -Wextra -Werror -Inative native/tests/audio_cadence.cpp -o "$RUNNER_TEMP/audio-cadence-test"
+          "$RUNNER_TEMP/audio-cadence-test"
           RUSTUP_TOOLCHAIN=1.96.0 scripts/test-abi-fixture.sh
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli

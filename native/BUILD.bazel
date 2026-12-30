@@ -2,7 +2,7 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
 cc_binary(
     name = "libtgcalls_native_shim.so",
-    srcs = ["tgcalls_native.cpp", "tgcalls_native.h", "capture_queue.h", "tx_queue.h"],
+    srcs = ["tgcalls_native.cpp", "tgcalls_native.h", "capture_queue.h", "tx_queue.h", "audio_cadence.h"],
     copts = [
         "-Isubmodules/TgVoipWebrtc/tgcalls/tgcalls",
         "-Ithird-party/webrtc/webrtc",
