@@ -36,8 +36,15 @@ def pack(files, destination):
                     archive.addfile(info, io.BytesIO(data))
 
 
-def main(library, destination):
-    library, destination = pathlib.Path(library), pathlib.Path(destination)
+def elf_dependencies(library):
+    dynamic = command("readelf", "-dW", str(library))
+    needs = sorted(re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic))
+    versions = sorted(set(re.findall(r"Name: ((?:GLIBC|GLIBCXX|CXXABI)_[\w.]+)", command("readelf", "-VW", str(library)))))
+    return needs, versions
+
+
+def build_payload(library):
+    library = pathlib.Path(library)
     header = command("readelf", "-h", str(library))
     if not re.search(r"Machine:\s+AArch64", header) or not re.search(r"Type:\s+DYN\b", header):
         raise SystemExit("not an AArch64 shared object")
@@ -45,9 +52,7 @@ def main(library, destination):
     match = re.search(rb"#define TGN_ABI_VERSION (\d+)\b", abi_header)
     assert match
     data = library.read_bytes()
-    dynamic = command("readelf", "-dW", str(library))
-    needs = sorted(re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic))
-    versions = sorted(set(re.findall(r"Name: ((?:GLIBC|GLIBCXX|CXXABI)_[\w.]+)", command("readelf", "-VW", str(library)))))
+    needs, versions = elf_dependencies(library)
     commit = command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip()
     files = {
         LIB: data,
@@ -66,6 +71,12 @@ def main(library, destination):
         "elf_needed": needs, "elf_versions": versions,
         "files_sha256": {name: digest(content) for name, content in sorted(files.items())},
     }
+    return files, metadata
+
+
+def main(library, destination):
+    destination = pathlib.Path(destination)
+    files, metadata = build_payload(library)
     files["manifest.json"] = (json.dumps(metadata, sort_keys=True, indent=2) + "\n").encode()
     pack(files, destination)
     print(json.dumps(metadata, sort_keys=True))
