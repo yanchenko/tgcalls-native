@@ -66,9 +66,10 @@ jobs:
         run: |
           set -euo pipefail
           exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/rust-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi3-native-duplex.log"
-          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi3-native-duplex.log"
-          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi3-native-duplex.log"
+          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi4-native-duplex.log"
+          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi4-native-duplex.log"
+          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi4-native-duplex.log"
+          grep -Fq 'Native TX purge retired old generation and consumed exact new receipt' "$RUNNER_TEMP/abi4-native-duplex.log"
       - name: Package verified library internally and test clean consumer
         run: |
           set -euo pipefail
@@ -90,7 +91,8 @@ jobs:
           PYVERIFY
           cargo +1.96.0 test --features native --locked --offline --test synthetic_duplex --no-run --message-format=json > "$RUNNER_TEMP/clean-test-artifact.jsonl"
           exe="$(python3 -c 'import json,sys; print(next(o["executable"] for l in open(sys.argv[1]) if (o:=json.loads(l)).get("target",{}).get("name")=="synthetic_duplex" and o.get("executable")))' "$RUNNER_TEMP/clean-test-artifact.jsonl")"
-          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi3-clean-duplex.log"
-          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi3-clean-duplex.log"
-          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi3-clean-duplex.log"
+          scripts/run-isolated-linux.sh 60 "$exe" --ignored --exact official_reference_engine_distinct_two_way_audio --nocapture 2>&1 | tee "$RUNNER_TEMP/abi4-clean-duplex.log"
+          grep -Eq 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/abi4-clean-duplex.log"
+          grep -Eq 'Native TX consumed exact final sequence: [1-9][0-9]*/[1-9][0-9]*' "$RUNNER_TEMP/abi4-clean-duplex.log"
+          grep -Fq 'Native TX purge retired old generation and consumed exact new receipt' "$RUNNER_TEMP/abi4-clean-duplex.log"
       - run: echo 'This workflow is candidate validation, does not upload native binaries or enable crates.io publication.' >> "$GITHUB_STEP_SUMMARY"

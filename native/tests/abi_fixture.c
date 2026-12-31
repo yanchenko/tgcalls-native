@@ -7,7 +7,7 @@
 struct tgn_call {
     int closed, has_frame, has_signal;
     size_t signal_len;
-    uint64_t sequence, consumed;
+    uint64_t generation, sequence, consumed, capture_sequence;
     int16_t frame[TGN_PCM_SAMPLES];
     uint8_t signal[TGN_MAX_SIGNAL_BYTES];
 };
@@ -23,18 +23,31 @@ int tgn_create(const tgn_config *c, tgn_call **out) {
     *out = NULL;
     if (!c || !c->key || c->key_len != 256 || tgn_supported_version(c->version) || c->max_api_layer <= 0) return TGN_INVALID;
     *out = calloc(1, sizeof(tgn_call));
-    return *out ? TGN_OK : TGN_FAILED;
+    if (!*out) return TGN_FAILED;
+    (*out)->generation = 1;
+    return TGN_OK;
 }
-int tgn_push_pcm_tracked(tgn_call *c, const int16_t *s, size_t n, uint64_t *sequence) {
-    if (!c || !s || n != TGN_PCM_SAMPLES || !sequence) return TGN_INVALID;
-    *sequence = 0;
+int tgn_push_pcm_tagged(tgn_call *c, const int16_t *s, size_t n,
+                        uint64_t expected, tgn_tx_position *position) {
+    if (!position) return TGN_INVALID;
+    *position = (tgn_tx_position){0, 0};
+    if (!c || !s || n != TGN_PCM_SAMPLES || !expected) return TGN_INVALID;
     if (c->closed) return TGN_CLOSED;
+    if (expected != c->generation) return TGN_STALE;
     if (c->has_frame) return TGN_FULL;
+    if (c->sequence == UINT64_MAX) { c->closed = 1; return TGN_FAILED; }
     memcpy(c->frame, s, sizeof(c->frame));
     c->has_frame = 1;
     c->sequence++;
-    *sequence = c->sequence;
+    *position = (tgn_tx_position){c->generation, c->sequence};
     return TGN_OK;
+}
+int tgn_push_pcm_tracked(tgn_call *c, const int16_t *s, size_t n, uint64_t *sequence) {
+    if (!sequence) return TGN_INVALID;
+    tgn_tx_position position;
+    int status = tgn_push_pcm_tagged(c, s, n, 1, &position);
+    *sequence = position.sequence;
+    return status;
 }
 int tgn_push_pcm(tgn_call *c, const int16_t *s, size_t n) {
     uint64_t seq = 0;
@@ -44,7 +57,30 @@ int tgn_tx_consumed_sequence(tgn_call *c, uint64_t *sequence) {
     if (!c || !sequence) return TGN_INVALID;
     *sequence = 0;
     if (c->closed) return TGN_CLOSED;
+    if (c->generation != 1) return TGN_STALE;
     *sequence = c->consumed;
+    return TGN_OK;
+}
+int tgn_get_tx_progress(tgn_call *c, tgn_tx_position *position) {
+    if (!position) return TGN_INVALID;
+    *position = (tgn_tx_position){0, 0};
+    if (!c) return TGN_INVALID;
+    if (c->closed) return TGN_CLOSED;
+    *position = (tgn_tx_position){c->generation, c->consumed};
+    return TGN_OK;
+}
+int tgn_tx_purge(tgn_call *c, uint64_t expected, tgn_tx_purge_result *result) {
+    if (!result) return TGN_INVALID;
+    *result = (tgn_tx_purge_result){0, 0, 0};
+    if (!c || !expected) return TGN_INVALID;
+    if (c->closed) return TGN_CLOSED;
+    if (c->generation != expected) return TGN_STALE;
+    if (c->generation == UINT64_MAX) { c->closed = 1; return TGN_FAILED; }
+    c->generation++;
+    *result = (tgn_tx_purge_result){c->generation, c->consumed, c->has_frame ? 1u : 0u};
+    memset(c->frame, 0, sizeof(c->frame));
+    c->has_frame = 0;
+    c->sequence = c->consumed = 0;
     return TGN_OK;
 }
 int tgn_pop_pcm(tgn_call *c, int16_t *s, size_t n) {
@@ -54,6 +90,7 @@ int tgn_pop_pcm(tgn_call *c, int16_t *s, size_t n) {
     memcpy(s, c->frame, sizeof(c->frame));
     c->has_frame = 0;
     c->consumed = c->sequence; /* simulated callback only */
+    c->capture_sequence++;
     return TGN_OK;
 }
 // Deterministic one-millisecond fixture age; not actual media timing.
@@ -67,11 +104,12 @@ int tgn_pop_pcm_fresh(tgn_call *c, int16_t *s, size_t n, uint32_t max_age_us,
     if (max_age_us < 1000) {
         c->has_frame = 0;
         c->consumed = c->sequence; /* simulated callback before stale RX drop */
+        c->capture_sequence++;
         return TGN_EMPTY;
     }
     int result = tgn_pop_pcm(c, s, n);
     if (result == TGN_OK) {
-        *sequence = c->sequence;
+        *sequence = c->capture_sequence;
         *age_us = 1000;
     }
     return result;

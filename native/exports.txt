@@ -4,6 +4,9 @@ _tgn_create
 _tgn_push_pcm
 _tgn_push_pcm_tracked
 _tgn_tx_consumed_sequence
+_tgn_push_pcm_tagged
+_tgn_get_tx_progress
+_tgn_tx_purge
 _tgn_pop_pcm
 _tgn_pop_pcm_fresh
 _tgn_receive_signaling

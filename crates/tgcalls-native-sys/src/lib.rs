@@ -3,7 +3,7 @@
 
 use core::ffi::{c_char, c_int};
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 pub const MAX_CAPTURE_AGE_US: u32 = 1_000_000;
 pub const PCM_SAMPLES: usize = 480;
 pub const MAX_SIGNAL_BYTES: usize = 65_536;
@@ -12,6 +12,7 @@ pub const EMPTY: c_int = 1;
 pub const CLOSED: c_int = 2;
 pub const FULL: c_int = 3;
 pub const TIMEOUT: c_int = 4;
+pub const STALE: c_int = 5;
 pub const INVALID: c_int = -1;
 pub const FAILED: c_int = -2;
 
@@ -43,6 +44,21 @@ pub struct Config {
     pub server_count: usize,
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct TxPosition {
+    pub generation: u64,
+    pub sequence: u64,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct TxPurgeResult {
+    pub generation: u64,
+    pub previous_consumed: u64,
+    pub discarded: u64,
+}
+
 #[cfg(feature = "native")]
 unsafe extern "C" {
     pub fn tgn_abi_version() -> u32;
@@ -56,6 +72,19 @@ unsafe extern "C" {
         sequence: *mut u64,
     ) -> c_int;
     pub fn tgn_tx_consumed_sequence(call: *mut Call, sequence: *mut u64) -> c_int;
+    pub fn tgn_push_pcm_tagged(
+        call: *mut Call,
+        samples: *const i16,
+        len: usize,
+        expected_generation: u64,
+        position: *mut TxPosition,
+    ) -> c_int;
+    pub fn tgn_get_tx_progress(call: *mut Call, position: *mut TxPosition) -> c_int;
+    pub fn tgn_tx_purge(
+        call: *mut Call,
+        expected_generation: u64,
+        result: *mut TxPurgeResult,
+    ) -> c_int;
     pub fn tgn_pop_pcm(call: *mut Call, samples: *mut i16, len: usize) -> c_int;
     pub fn tgn_pop_pcm_fresh(
         call: *mut Call,

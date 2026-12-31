@@ -250,8 +250,46 @@ extern "C" int tgn_tx_consumed_sequence(tgn_call *call, uint64_t *sequence) {
     try {
         std::lock_guard lock(call->shared->mutex);
         if (auto result = call->shared->availability(); result != TGN_OK) return result;
-        *sequence = call->shared->tx.consumed();
+        return call->shared->tx.legacy_consumed(*sequence);
+    } catch (...) { return TGN_FAILED; }
+}
+extern "C" int tgn_push_pcm_tagged(tgn_call *call, const int16_t *samples, size_t len,
+                                    uint64_t expected_generation, tgn_tx_position *position) {
+    if (!position) return TGN_INVALID;
+    *position = {};
+    if (!call || !samples || len != TGN_PCM_SAMPLES || !expected_generation) return TGN_INVALID;
+    try {
+        std::lock_guard lock(call->shared->mutex);
+        if (auto result = call->shared->availability(); result != TGN_OK) return result;
+        Pcm frame{};
+        std::copy_n(samples, len, frame.begin());
+        const auto result = call->shared->tx.push_tagged(expected_generation, frame, *position);
+        if (result == TGN_FAILED) call->shared->fail();
+        return result;
+    } catch (...) { return TGN_FAILED; }
+}
+extern "C" int tgn_get_tx_progress(tgn_call *call, tgn_tx_position *position) {
+    if (!position) return TGN_INVALID;
+    *position = {};
+    if (!call) return TGN_INVALID;
+    try {
+        std::lock_guard lock(call->shared->mutex);
+        if (auto result = call->shared->availability(); result != TGN_OK) return result;
+        *position = call->shared->tx.progress();
         return TGN_OK;
+    } catch (...) { return TGN_FAILED; }
+}
+extern "C" int tgn_tx_purge(tgn_call *call, uint64_t expected_generation,
+                             tgn_tx_purge_result *result) {
+    if (!result) return TGN_INVALID;
+    *result = {};
+    if (!call || !expected_generation) return TGN_INVALID;
+    try {
+        std::lock_guard lock(call->shared->mutex);
+        if (auto available = call->shared->availability(); available != TGN_OK) return available;
+        const auto status = call->shared->tx.purge(expected_generation, *result);
+        if (status == TGN_FAILED) call->shared->fail();
+        return status;
     } catch (...) { return TGN_FAILED; }
 }
 extern "C" int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len) {

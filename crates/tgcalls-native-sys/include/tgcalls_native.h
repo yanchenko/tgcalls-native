@@ -12,7 +12,7 @@ extern "C" {
 #define TGN_PUBLIC
 #endif
 
-#define TGN_ABI_VERSION 3
+#define TGN_ABI_VERSION 4
 #define TGN_PCM_SAMPLES 480
 #define TGN_MAX_SIGNAL_BYTES 65536
 #define TGN_MAX_CAPTURE_AGE_US 1000000
@@ -44,14 +44,16 @@ typedef struct {
     size_t server_count;
 } tgn_config;
 
-enum { TGN_OK = 0, TGN_EMPTY = 1, TGN_CLOSED = 2, TGN_FULL = 3, TGN_TIMEOUT = 4,
+enum { TGN_OK = 0, TGN_EMPTY = 1, TGN_CLOSED = 2, TGN_FULL = 3, TGN_TIMEOUT = 4, TGN_STALE = 5,
        TGN_INVALID = -1, TGN_FAILED = -2 };
 
 TGN_PUBLIC uint32_t tgn_abi_version(void);
 TGN_PUBLIC int tgn_supported_version(const char *version);
 TGN_PUBLIC int tgn_create(const tgn_config *config, tgn_call **out);
 TGN_PUBLIC int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len);
-/* Queue a copied 10ms frame and return its nonzero, call-local FIFO sequence.
+/* ABI3-style scalar TX APIs accept generation 1 only. After a successful
+ * purge they return TGN_STALE, so an old scalar cannot acknowledge a new frame.
+ * Queue a copied 10ms frame and return its nonzero, call-local FIFO sequence.
  * All successful pushes, including legacy push_pcm, advance the same sequence.
  * Full rejects the offered frame; no sequence or retry permission is returned.
  * Output pointers must not overlap inputs. Only OK returns metadata.
@@ -61,6 +63,25 @@ TGN_PUBLIC int tgn_push_pcm(tgn_call *call, const int16_t *samples, size_t len);
 TGN_PUBLIC int tgn_push_pcm_tracked(tgn_call *call, const int16_t *samples, size_t len,
                                     uint64_t *sequence);
 TGN_PUBLIC int tgn_tx_consumed_sequence(tgn_call *call, uint64_t *sequence);
+/* ABI4: sequence starts at 1 for each nonzero TX generation; a progress
+ * position's sequence is the last frame actually copied by Recorder, or 0.
+ * Compare only positions with the same generation. All output structs are
+ * zeroed on a definite refusal; pointers must not overlap inputs. */
+typedef struct {
+    uint64_t generation, sequence;
+} tgn_tx_position;
+typedef struct {
+    uint64_t generation, previous_consumed, discarded;
+} tgn_tx_purge_result;
+TGN_PUBLIC int tgn_push_pcm_tagged(tgn_call *call, const int16_t *samples, size_t len,
+                                   uint64_t expected_generation, tgn_tx_position *position);
+TGN_PUBLIC int tgn_get_tx_progress(tgn_call *call, tgn_tx_position *position);
+/* Atomically zero/discard queued TX frames for the expected generation only.
+ * Return a fresh generation, last actual old consumption and discarded count.
+ * Never advance old consumption for discarded frames. RX and signaling are
+ * unchanged. Frames already copied by Recorder cannot be recalled. */
+TGN_PUBLIC int tgn_tx_purge(tgn_call *call, uint64_t expected_generation,
+                            tgn_tx_purge_result *result);
 TGN_PUBLIC int tgn_pop_pcm(tgn_call *call, int16_t *samples, size_t len);
 /* Discard older frames under queue lock, return oldest remaining fresh frame.
  * EMPTY means no frame within max_age_us (1..1000000), including all discarded.

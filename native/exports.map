@@ -6,6 +6,9 @@
         tgn_push_pcm;
         tgn_push_pcm_tracked;
         tgn_tx_consumed_sequence;
+        tgn_push_pcm_tagged;
+        tgn_get_tx_progress;
+        tgn_tx_purge;
         tgn_pop_pcm;
         tgn_pop_pcm_fresh;
         tgn_receive_signaling;

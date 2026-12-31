@@ -26,11 +26,11 @@ renderer callback entry to native pop, rounded upward; it excludes upstream
 media latency and any subsequent elapsed handoff time. A consumer must add
 its own elapsed handoff time and reset pairing/resampling on gaps. Limits
 1µs–1s, e.g. 20ms. Legacy pop_pcm remains source-compatible, but ABI1
-binaries are not ABI2 and must not be loaded; ABI3 additionally rejects ABI2. No PCM transmit retraction
-is promised; interrupt/revocation remains stop-on-interrupt. The real
+binaries are not ABI2 and must not be loaded; ABI4 rejects older shims. No upstream
+PCM retraction is promised. The real
 duplex gate must be rerun for the current ABI before claiming native verification.
 
-ABI3 transmit receipt: `Call::push_pcm_tracked(&[i16; 480]) -> Result<u64, Error>`
+ABI3-style transmit receipt (generation 1 only): `Call::push_pcm_tracked(&[i16; 480]) -> Result<u64, Error>`
 returns a call-local submission sequence. `Call::tx_consumed_sequence()`
 returns the last accepted sequence copied by the native Recorder callback,
 or zero before any. No advance for a rejected Full, empty callback, or
@@ -40,5 +40,17 @@ on its final 10ms frame (after resampling/split/padding), and wait for that
 exact sequence to be consumed. An overrun/revocation invalidates the marker;
 do not retry or use another call's sequence. This proves the frame left the
 local native FIFO in order, not that the remote party played or heard it.
-The ABI3 native synthetic peer test requires exact final TX sequences from
-both real callbacks, with the previous capture and audible duplex gates.
+ABI4 adds `tx_progress`, `push_pcm_tagged`, `purge_tx`. Progress and submission
+receipts must match their nonzero TX generation; each generation starts with
+zero consumed and its first accepted sequence is 1. Purge is a single native
+queue-lock operation comparing the expected generation. It returns the new
+generation, true old consumption and number discarded, without counting those
+frames as consumed. Legacy scalar send/query are denied after purge. RX and
+signaling sequence/state remain unchanged. An already copied Recorder frame
+may still be delivered by the upstream engine; never claim remote hearing or
+retraction. Unknown loss, expiry or failed purge still requires fail-closed
+revocation; only an explicitly admitted interruption may transition to a new
+TX generation. Retire old markers, split frames and pending receipts, and do
+not authorize new physical sends before the matching purge succeeds. The ABI4
+native synthetic peer test checks the pre-purge dual-tone/consumption gates and
+an exact new-generation receipt from the real Recorder after purge.
