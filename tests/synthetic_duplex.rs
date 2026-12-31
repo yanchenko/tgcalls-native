@@ -123,6 +123,33 @@ fn official_reference_engine_distinct_two_way_audio() {
     assert_eq!(consumed_a, sent_a);
     assert_eq!(consumed_b, sent_b);
     eprintln!("Native TX consumed exact final sequence: {consumed_a}/{consumed_b}");
+    // Exercise ABI4 through real native Recorder callbacks on this already
+    // established synthetic peer, not an assumed sleep or a fixture.
+    let old = a.push_pcm_tagged(1, &tone(400., tick)).unwrap();
+    let reset = a.purge_tx(1).unwrap();
+    assert_eq!(reset.generation, 2);
+    assert!(reset.previous_consumed >= consumed_a);
+    assert_eq!(reset.previous_consumed + reset.discarded, old.sequence);
+    assert_eq!(a.push_pcm_tagged(1, &[0; 480]), Err(Error::StaleGeneration));
+    assert_eq!(a.tx_consumed_sequence(), Err(Error::StaleGeneration));
+    let fresh = a.push_pcm_tagged(2, &tone(400., tick + 1)).unwrap();
+    assert_eq!((fresh.generation, fresh.sequence), (2, 1));
+    let purge_deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        relay(&mut a, &mut b);
+        relay(&mut b, &mut a);
+        let progress = a.tx_progress().unwrap();
+        assert!(!progress.has_consumed(old));
+        if progress.has_consumed(fresh) {
+            break;
+        }
+        assert!(
+            Instant::now() < purge_deadline,
+            "new TX generation was not consumed"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    eprintln!("Native TX purge retired old generation and consumed exact new receipt");
     let first = a.stop(Duration::from_secs(5));
     let second = b.stop(Duration::from_secs(5));
     assert_eq!(a.push_pcm(&[0; 480]), Err(Error::Closed));
