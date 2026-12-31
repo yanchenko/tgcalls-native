@@ -1,14 +1,14 @@
 name: Native candidate (not a release)
 on:
   push:
-    branches: [feature/native-tx-consumption]
+    branches: [feature/native-tx-purge]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     # Branch-only diagnostic, never selected from main or a PR.
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feature/native-tx-consumption' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feature/native-tx-purge' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
