@@ -129,24 +129,30 @@ fn tx_receipt_only_advances_on_simulated_callback_and_revokes_on_stop() {
 #[ignore = "must use explicit isolated C ABI fixture, never real native library"]
 fn tx_purge_is_generation_bound_and_never_acknowledges_discarded_frames() {
     let mut call = Call::new(config("11.0.0")).unwrap();
+    let mut unrelated = Call::new(config("11.0.0")).unwrap();
     let initial = call.tx_progress().unwrap();
-    assert_eq!((initial.generation, initial.sequence), (1, 0));
-    let first = call.push_pcm_tagged(initial.generation, &[1; 480]).unwrap();
-    assert_eq!((first.generation, first.sequence), (1, 1));
+    assert_eq!((initial.generation(), initial.sequence()), (1, 0));
+    let first = call
+        .push_pcm_tagged(initial.generation(), &[1; 480])
+        .unwrap();
+    assert_eq!((first.generation(), first.sequence()), (1, 1));
     let capture = call
         .pop_pcm_fresh(Duration::from_millis(20))
         .unwrap()
         .unwrap();
     assert_eq!(capture.sequence, 1);
+    unrelated.push_pcm_tagged(1, &[9; 480]).unwrap();
+    assert_eq!(unrelated.pop_pcm(), Ok(Some([9; 480])));
+    assert!(!unrelated.tx_progress().unwrap().has_consumed(first));
     let discarded = call.push_pcm_tagged(1, &[2; 480]).unwrap();
-    assert_eq!(discarded.sequence, 2);
+    assert_eq!(discarded.sequence(), 2);
     let reset = call.purge_tx(1).unwrap();
     assert_eq!(
         (reset.generation, reset.previous_consumed, reset.discarded),
         (2, 1, 1)
     );
     let progress = call.tx_progress().unwrap();
-    assert_eq!((progress.generation, progress.sequence), (2, 0));
+    assert_eq!((progress.generation(), progress.sequence()), (2, 0));
     assert!(!progress.has_consumed(discarded));
     assert_eq!(call.pop_pcm(), Ok(None));
     assert_eq!(call.purge_tx(1), Err(Error::StaleGeneration));
@@ -161,7 +167,7 @@ fn tx_purge_is_generation_bound_and_never_acknowledges_discarded_frames() {
     );
     assert_eq!(call.tx_consumed_sequence(), Err(Error::StaleGeneration));
     let next = call.push_pcm_tagged(2, &[3; 480]).unwrap();
-    assert_eq!((next.generation, next.sequence), (2, 1));
+    assert_eq!((next.generation(), next.sequence()), (2, 1));
     assert!(!call.tx_progress().unwrap().has_consumed(next));
     let capture = call
         .pop_pcm_fresh(Duration::from_millis(20))

@@ -129,11 +129,11 @@ fn official_reference_engine_distinct_two_way_audio() {
     let reset = a.purge_tx(1).unwrap();
     assert_eq!(reset.generation, 2);
     assert!(reset.previous_consumed >= consumed_a);
-    assert_eq!(reset.previous_consumed + reset.discarded, old.sequence);
+    assert_eq!(reset.previous_consumed + reset.discarded, old.sequence());
     assert_eq!(a.push_pcm_tagged(1, &[0; 480]), Err(Error::StaleGeneration));
     assert_eq!(a.tx_consumed_sequence(), Err(Error::StaleGeneration));
     let fresh = a.push_pcm_tagged(2, &tone(400., tick + 1)).unwrap();
-    assert_eq!((fresh.generation, fresh.sequence), (2, 1));
+    assert_eq!((fresh.generation(), fresh.sequence()), (2, 1));
     let purge_deadline = Instant::now() + Duration::from_secs(3);
     loop {
         relay(&mut a, &mut b);
