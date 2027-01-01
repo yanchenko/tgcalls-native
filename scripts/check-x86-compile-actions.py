@@ -33,6 +33,8 @@ def arguments(action):
             expanded.extend(param[token[1:]])
         else:
             expanded.append(token)
+    if any(token.startswith("@") for token in expanded):
+        raise ValueError("nested compile parameter file is not supported")
     return expanded
 
 
@@ -47,21 +49,19 @@ def check(graph):
         macros.update(args[i + 1].split("=", 1)[0] for i, arg in enumerate(args[:-1]) if arg == "-D")
         if macros & {"TGCALLS_ALLOW_EXTERNAL_WASM_CORE", "TGCALLS_ALLOW_TEST_KNOBS"}:
             raise ValueError("native shim uses developer test macros")
-        if args.count("-c") != 1:
-            if any(arg.startswith((WEBRTC, CRC32C)) for arg in args):
+        isa = set(args) & {"-mavx2", "-mfma", "-msse4.2"}
+        if args.count("-c") != 1 or args.index("-c") == len(args) - 1:
+            if isa or any(arg.startswith((WEBRTC, CRC32C)) for arg in args):
                 raise ValueError("cannot identify compile source")
             continue
         source = args[args.index("-c") + 1]
-        flags = set(args)
-        if source.startswith(WEBRTC):
-            if macros & {"WEBRTC_ARCH_ARM64", "WEBRTC_HAS_NEON", "LIBYUV_NEON", "WEBRTC_ENABLE_AVX2"}:
-                raise ValueError("unexpected WebRTC architecture or dispatch macro: " + source)
-            expected = {"-mavx2", "-mfma"} if source in AVX2 else set()
-            if flags & {"-mavx2", "-mfma"} != expected:
-                raise ValueError("incorrect per-source AVX2/FMA flags: " + source)
-        elif source.startswith(CRC32C):
-            if ("-msse4.2" in flags) != (source == CRC):
-                raise ValueError("incorrect per-source CRC32C SSE4.2 flag: " + source)
+        if source.startswith(WEBRTC) and macros & {
+            "WEBRTC_ARCH_ARM64", "WEBRTC_HAS_NEON", "LIBYUV_NEON", "WEBRTC_ENABLE_AVX2"
+        }:
+            raise ValueError("unexpected WebRTC architecture or dispatch macro: " + source)
+        expected = {"-mavx2", "-mfma"} if source in AVX2 else {"-msse4.2"} if source == CRC else set()
+        if isa != expected:
+            raise ValueError("incorrect per-source ISA flags: " + source)
         seen.add(source)
     missing = (AVX2 | SSE2 | {CRC}) - seen
     if missing:
