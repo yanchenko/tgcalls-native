@@ -35,6 +35,10 @@ jobs:
           RUSTUP_TOOLCHAIN=1.96.0 scripts/test-abi-fixture.sh
       - run: python3 scripts/test-x86-compile-actions.py
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
+      - if: runner.arch == 'X64'
+        run: |
+          cd "$RUNNER_TEMP/tgcalls-harness/third-party/svt-av1/SVT-AV1"
+          echo '72923cfa976afe926e8739b5b648678017beb95059c12dd7956ce7963c366780  third_party/aom/aom_ports/x86.h' | sha256sum -c -
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
       - run: |
           python3 -c 'import os,sys; print("Official CLI bytes:", os.path.getsize(sys.argv[1]))' "$RUNNER_TEMP/tgcalls-harness/bazel-bin/submodules/TgVoipWebrtc/tgcalls/tools/cli/tgcalls_cli"

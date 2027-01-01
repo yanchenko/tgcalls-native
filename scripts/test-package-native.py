@@ -54,6 +54,12 @@ class PackageFixture(unittest.TestCase):
                     data = tar.extractfile(name).read()
                     self.assertEqual(data, (m.ROOT / "native" / name).read_bytes())
                     self.assertEqual(manifest["files_sha256"][name], hashlib.sha256(data).hexdigest())
+                    for name, expected in {
+                        "licenses/svt-av1/LICENSE-BSD2.md": "c582fcbeb9cf972a60d298bfaf41dc5adff2dd14208946edcb9bb56a281e8438",
+                        "licenses/svt-av1/PATENTS.md": "20678ab10402659106dc4c147c97b2a6e94b5c0695415e15a8f195ebc3547922",
+                    }.items():
+                        self.assertEqual(hashlib.sha256(tar.extractfile(name).read()).hexdigest(), expected)
+                        self.assertEqual(manifest["files_sha256"][name], expected)
 
             # An ELF object from another architecture must not be labelled as native.
             other = "x86_64" if host == "aarch64" else "aarch64"
