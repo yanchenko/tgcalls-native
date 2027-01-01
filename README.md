@@ -30,7 +30,7 @@ cargo test --features native --locked
 # Do not run live/account tests; see docs/RELEASE-GATES.md.
 ```
 
-On macOS use `DYLD_LIBRARY_PATH` instead. Native ARM64 CI is a candidate trial, not a supported build yet; Linux x86_64 is not supported by this harness graph. The native feature is deliberately opt-in. It requires a local dynamic shim; Cargo does not download a binary or execute an external package manager. Do not use an untrusted shared library.
+On macOS use `DYLD_LIBRARY_PATH` instead. Linux ARM64 and x86-64 are separate candidate build paths, not a support or release claim. The x86-64 path applies the source-locked harness compatibility patch and retains Linux's SSE2 runtime fallback; optimized AVX2/FMA objects are linked but dispatch remains disabled. Validate the resulting artifact and dynamic dependencies on the actual target before use. The native feature is deliberately opt-in. It requires a local dynamic shim; Cargo does not download a binary or execute an external package manager. Do not use an untrusted shared library.
 
 An actual usage integration must handle Telegram's authorization, call signaling, verified peer and key agreement separately. Never pass live credentials to the synthetic duplex test. The initial safe API intentionally does not expose all upstream engines or group/video APIs.
 

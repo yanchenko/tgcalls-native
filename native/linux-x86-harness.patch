@@ -1,0 +1,123 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 89cd3f368a3a8a5137c4f9aae75c2a7c9fc2249c..1dfaafe0180eddd1b125201cee9840cede954857 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -43,9 +43,9 @@ lean_stdlib_modules(
+ 
+ http_archive(
+     name = "wasi_sdk_linux",
+-    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-linux.tar.gz"],
+-    sha256 = "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
+-    strip_prefix = "wasi-sdk-33.0-arm64-linux",
++    urls = ["https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz"],
++    sha256 = "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce",
++    strip_prefix = "wasi-sdk-33.0-x86_64-linux",
+     build_file_content = _WASI_SDK_BUILD,
+ )
+ 
+diff --git a/third-party/openh264/BUILD b/third-party/openh264/BUILD
+index 3066f7222743e8bc68ba4be6d3c74ba2762d3894..66c59eee2709c4d998b552c78f2415aec98e09c4 100644
+--- a/third-party/openh264/BUILD
++++ b/third-party/openh264/BUILD
+@@ -59,6 +59,7 @@ arch_specific_sources = select({
+     "@build_bazel_rules_apple//apple:ios_arm64": arm64_specific_sources,
+     "//build-system:ios_sim_arm64": arm64_specific_sources,
+     "@build_bazel_rules_apple//apple:ios_x86_64": [],
++    "//build-system:linux_x86_64": [],
+     "//conditions:default": arm64_specific_sources,
+ })
+ 
+@@ -66,6 +67,7 @@ arch_specific_copts = select({
+     "@build_bazel_rules_apple//apple:ios_arm64": arm64_specific_copts,
+     "//build-system:ios_sim_arm64": arm64_specific_copts,
+     "@build_bazel_rules_apple//apple:ios_x86_64": [],
++    "//build-system:linux_x86_64": [],
+     "//conditions:default": arm64_specific_copts,
+ })
+ 
+@@ -73,6 +75,7 @@ arch_specific_textual_hdrs = select({
+     "@build_bazel_rules_apple//apple:ios_arm64": arm64_specific_textual_hdrs,
+     "//build-system:ios_sim_arm64": arm64_specific_textual_hdrs,
+     "@build_bazel_rules_apple//apple:ios_x86_64": [],
++    "//build-system:linux_x86_64": [],
+     "//conditions:default": arm64_specific_textual_hdrs,
+ })
+ 
+diff --git a/third-party/wamr/BUILD b/third-party/wamr/BUILD
+index 5b415296505acaee307443dbcda4c3b5f12ad7d5..06b40be4e95136b3813aee88b9fe3bd0b478f8cf 100644
+--- a/third-party/wamr/BUILD
++++ b/third-party/wamr/BUILD
+@@ -41,8 +41,8 @@ wamr_copts = [
+     "-DWASM_DISABLE_STACK_HW_BOUND_CHECK=1",
+     "-DBH_MALLOC=wasm_runtime_malloc",
+     "-DBH_FREE=wasm_runtime_free",
+-    "-DBUILD_TARGET_AARCH64=1",
+-    "-DBUILD_TARGET=\\\"AARCH64\\\"",
++    "-DBUILD_TARGET_X86_64=1",
++    "-DBUILD_TARGET=\\\"X86_64\\\"",
+     "-w",
+ ] + select({
+     "@platforms//os:linux": ["-DBH_PLATFORM_LINUX", "-Ithird-party/wamr/core/shared/platform/linux"],
+@@ -65,7 +65,7 @@ cc_library(
+         "core/iwasm/interpreter/wasm_interp_fast.c",
+         "core/iwasm/interpreter/wasm_loader.c",
+         "core/iwasm/interpreter/wasm_runtime.c",
+-        "core/iwasm/common/arch/invokeNative_aarch64.s",
++        "core/iwasm/common/arch/invokeNative_em64.s",
+     ] + select({
+         "@platforms//os:linux": ["core/shared/platform/linux/platform_init.c"],
+         "//conditions:default": ["core/shared/platform/darwin/platform_init.c"],
+diff --git a/third-party/webrtc/BUILD b/third-party/webrtc/BUILD
+index b103ef74de3232bd0f3cb3f37ccf3b1615ff5023..3726b004aaa8ecd441b05f186b103468f1dc0bdd 100644
+--- a/third-party/webrtc/BUILD
++++ b/third-party/webrtc/BUILD
+@@ -2905,7 +2905,24 @@ arm64_specific_sources = ["webrtc/" + path for path in [
+     "common_audio/third_party/ooura/fft_size_128/ooura_fft_neon.cc",
+ ]]
+ 
++# Linux x86-64 candidate: pinned WebRTC GN common_audio, Ooura,
++# AEC3 and AGC2 targets select these SSE2 and AVX2 implementations.
++# The build command scopes AVX2/FMA flags to those individual objects.
+ arch_specific_sources = select({
++    "//build-system:linux_x86_64": ["webrtc/" + path for path in [
++        "common_audio/signal_processing/filter_ar_fast_q12.c",
++        "common_audio/fir_filter_sse.cc",
++        "common_audio/resampler/sinc_resampler_sse.cc",
++        "common_audio/third_party/ooura/fft_size_128/ooura_fft_sse2.cc",
++        "common_audio/fir_filter_avx2.cc",
++        "common_audio/resampler/sinc_resampler_avx2.cc",
++        "modules/audio_processing/aec3/adaptive_fir_filter_avx2.cc",
++        "modules/audio_processing/aec3/adaptive_fir_filter_erl_avx2.cc",
++        "modules/audio_processing/aec3/fft_data_avx2.cc",
++        "modules/audio_processing/aec3/matched_filter_avx2.cc",
++        "modules/audio_processing/aec3/vector_math_avx2.cc",
++        "modules/audio_processing/agc2/rnn_vad/vector_math_avx2.cc",
++    ]],
+     "@build_bazel_rules_apple//apple:ios_arm64": common_arm_specific_sources + arm64_specific_sources,
+     "//build-system:ios_sim_arm64": common_arm_specific_sources + arm64_specific_sources,
+     "//conditions:default": common_arm_specific_sources + arm64_specific_sources,
+@@ -2963,7 +2980,9 @@ arm64_specific_flags = [
+ arch_specific_cflags = select({
+     "@build_bazel_rules_apple//apple:ios_arm64": platform_shared_flags + apple_specific_flags + arm64_specific_flags,
+     "//build-system:ios_sim_arm64": platform_shared_flags + apple_specific_flags + arm64_specific_flags,
+-    "@platforms//os:linux": platform_shared_flags + linux_specific_flags + arm64_specific_flags,
++    "//build-system:linux_arm64": platform_shared_flags + linux_specific_flags + arm64_specific_flags,
++    # Preserve the existing Linux SSE2 fallback (no WEBRTC_ENABLE_AVX2).
++    "//build-system:linux_x86_64": platform_shared_flags + linux_specific_flags,
+     "@platforms//os:macos": platform_shared_flags + macos_specific_flags + arm64_specific_flags,
+     "//conditions:default": platform_shared_flags + apple_specific_flags + arm64_specific_flags,
+ })
+diff --git a/third-party/webrtc/crc32c/BUILD b/third-party/webrtc/crc32c/BUILD
+index 2ce729223a852cabd2c988d29fbc5d9d16477ada..f96ca2378efa6dcfe43d6c121e460d1030df1032 100644
+--- a/third-party/webrtc/crc32c/BUILD
++++ b/third-party/webrtc/crc32c/BUILD
+@@ -8,6 +8,9 @@ arch_specific_crc32c_sources = select({
+     "//build-system:ios_sim_arm64": [
+         "third_party/crc32c/src/crc32c_arm64.cc",
+     ],
++    "//build-system:linux_x86_64": [
++        "third_party/crc32c/src/crc32c_sse42.cc",
++    ],
+     "//conditions:default": [],
+ })
+ 

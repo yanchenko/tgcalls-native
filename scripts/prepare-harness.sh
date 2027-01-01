@@ -3,6 +3,12 @@
 # No Telegram credentials, external cloud accounts or arbitrary branch HEAD.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) platform=linux-x86_64; assert_sha=sha256sum ;;
+  Linux-aarch64) platform=linux-arm64; assert_sha=sha256sum ;;
+  Darwin-arm64) platform=darwin-arm64; assert_sha=shasum ;;
+  *) echo "unsupported host graph; only Linux ARM64/x86-64 and macOS ARM64 candidates" >&2; exit 1 ;;
+esac
 dir="${1:?empty new harness directory required}"
 test ! -e "$dir" || { echo "refuse to overwrite existing harness" >&2; exit 1; }
 mkdir -p "$dir"
@@ -33,14 +39,16 @@ test "$(git -C "$dir/submodules/TgVoipWebrtc/tgcalls" rev-parse HEAD)" = "$origi
 git -C "$dir/submodules/TgVoipWebrtc/tgcalls" fetch --depth=1 --no-tags https://github.com/TelegramMessenger/tgcalls.git "$engine"
 git -C "$dir/submodules/TgVoipWebrtc/tgcalls" checkout --detach FETCH_HEAD
 test "$(git -C "$dir/submodules/TgVoipWebrtc/tgcalls" rev-parse HEAD)" = "$engine"
+
+if [[ "$platform" = linux-x86_64 ]]; then
+  # Patch exact graph files at the pinned parent; no fuzzy or 3-way fallback.
+  git -C "$dir" apply --check --index "$root/native/linux-x86-harness.patch"
+  git -C "$dir" apply --index "$root/native/linux-x86-harness.patch"
+fi
 mkdir -p "$dir/build-input/configuration-repository"
 printf 'module(\n    name = "build_configuration",\n)\n' > "$dir/build-input/configuration-repository/MODULE.bazel"
 touch "$dir/build-input/configuration-repository/BUILD" "$dir/build-input/configuration-repository/WORKSPACE"
-case "$(uname -s)-$(uname -m)" in
-  Linux-aarch64) platform=linux-arm64; assert_sha=sha256sum ;;
-  Darwin-arm64) platform=darwin-arm64; assert_sha=shasum ;;
-  *) echo "unsupported host graph; only ARM64 Linux/macOS candidate" >&2; exit 1 ;;
-esac
+
 sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bazel"][sys.argv[2]+"-sha256"])' "$lock" "$platform")"
 bazel_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bazel"]["version"])' "$lock")"
 bazel="$dir/build-input/bazel-pinned"

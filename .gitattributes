@@ -1,0 +1,2 @@
+# Blank context lines are part of the exact upstream unified patch.
+native/linux-x86-harness.patch whitespace=-blank-at-eol,-blank-at-eof

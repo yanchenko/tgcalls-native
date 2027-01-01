@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import platform
 import re
 import subprocess
 import sys
@@ -39,8 +40,15 @@ def pack(files, destination):
 def main(library, destination):
     library, destination = pathlib.Path(library), pathlib.Path(destination)
     header = command("readelf", "-h", str(library))
-    if not re.search(r"Machine:\s+AArch64", header) or not re.search(r"Type:\s+DYN\b", header):
-        raise SystemExit("not an AArch64 shared object")
+    host = platform.machine()
+    machine = {"aarch64": "AArch64", "x86_64": "Advanced Micro Devices X86-64"}.get(host)
+    if (sys.platform != "linux" or machine is None
+            or not re.search(r"^\s*Machine:\s+" + re.escape(machine) + r"\s*$", header, re.MULTILINE)
+            or not re.search(r"Class:\s+ELF64\b", header)
+            or not re.search(r"Type:\s+DYN\b", header)):
+        raise SystemExit("not a native Linux 64-bit shared object for " + host)
+    if command("git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no").strip():
+        raise SystemExit("refuse candidate package from modified tracked source")
     abi_header = (ROOT / "crates/tgcalls-native-sys/include/tgcalls_native.h").read_bytes()
     match = re.search(rb"#define TGN_ABI_VERSION (\d+)\b", abi_header)
     assert match
@@ -59,9 +67,11 @@ def main(library, destination):
         "upstream-lock.json": (ROOT / "upstream-lock.json").read_bytes(),
         "harness-lock.json": (ROOT / "harness-lock.json").read_bytes(),
     }
+    if host == "x86_64":
+        files["linux-x86-harness.patch"] = (ROOT / "native/linux-x86-harness.patch").read_bytes()
     metadata = {
         "format": 1, "status": "internal-validation-only-not-distribution-approved",
-        "source_commit": commit, "target": "aarch64-unknown-linux-gnu",
+        "source_commit": commit, "target": host + "-unknown-linux-gnu",
         "abi_version": int(match[1]), "library_bytes": len(data),
         "elf_needed": needs, "elf_versions": versions,
         "files_sha256": {name: digest(content) for name, content in sorted(files.items())},

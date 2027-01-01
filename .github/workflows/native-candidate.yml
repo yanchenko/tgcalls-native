@@ -33,6 +33,7 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -Inative native/tests/audio_cadence.cpp -o "$RUNNER_TEMP/audio-cadence-test"
           "$RUNNER_TEMP/audio-cadence-test"
           RUSTUP_TOOLCHAIN=1.96.0 scripts/test-abi-fixture.sh
+      - run: python3 scripts/test-x86-compile-actions.py
       - run: scripts/prepare-harness.sh "$RUNNER_TEMP/tgcalls-harness"
       - run: scripts/build-native-candidate.sh "$RUNNER_TEMP/tgcalls-harness" cli
       - run: |
