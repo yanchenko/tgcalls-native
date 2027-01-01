@@ -1,5 +1,10 @@
 import hashlib
 import importlib.util
+import json
+import platform
+import subprocess
+import sys
+from unittest.mock import patch
 import pathlib
 import tempfile
 import unittest
@@ -22,6 +27,39 @@ class PackageFixture(unittest.TestCase):
                 for f in tar:
                     self.assertEqual((f.uid, f.gid, f.mode, f.mtime), (0, 0, 0o644, 0))
                 self.assertEqual(tar.extractfile("z").read(), b"123")
+
+
+    @unittest.skipUnless(sys.platform == "linux" and platform.machine() in ("aarch64", "x86_64"),
+                         "native Linux ELF fixture")
+    def test_package_native_elf_and_architecture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            source = root / "fixture.c"
+            source.write_text("int candidate_fixture(void) { return 0; }\n")
+            library = root / "libtgcalls_native_shim.so"
+            subprocess.run(["cc", "-shared", "-fPIC", str(source), "-o", str(library)], check=True)
+
+            # This is an actual native ELF fixture for package metadata only,
+            # never evidence of the Telegram engine or duplex media.
+            archive = root / "candidate.tar.gz"
+            m.main(library, archive)
+            host = platform.machine()
+            with tarfile.open(archive) as tar:
+                manifest = json.loads(tar.extractfile("manifest.json").read())
+                self.assertEqual(manifest["target"], host + "-unknown-linux-gnu")
+                self.assertEqual(manifest["files_sha256"][m.LIB], hashlib.sha256(library.read_bytes()).hexdigest())
+                self.assertEqual(manifest["status"], "internal-validation-only-not-distribution-approved")
+                if host == "x86_64":
+                    name = "linux-x86-harness.patch"
+                    data = tar.extractfile(name).read()
+                    self.assertEqual(data, (m.ROOT / "native" / name).read_bytes())
+                    self.assertEqual(manifest["files_sha256"][name], hashlib.sha256(data).hexdigest())
+
+            # An ELF object from another architecture must not be labelled as native.
+            other = "x86_64" if host == "aarch64" else "aarch64"
+            with patch("platform.machine", return_value=other), self.assertRaises(SystemExit):
+                m.main(library, root / "wrong-architecture.tar.gz")
+            self.assertFalse((root / "wrong-architecture.tar.gz").exists())
 
 
 if __name__ == "__main__":
