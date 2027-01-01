@@ -52,6 +52,25 @@ class CompileActions(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.check(data)
 
+    def test_leaked_crc_flag_into_generic_webrtc(self):
+        data = graph()
+        data["actions"][-1]["arguments"].insert(1, "-msse4.2")
+        with self.assertRaises(ValueError):
+            m.check(data)
+
+    def test_leaked_avx2_outside_webrtc(self):
+        data = graph()
+        data["actions"].append(action("submodules/TgVoipWebrtc/tgcalls/tgcalls/Instance.cpp",
+                                      "-mavx2", "-mfma"))
+        with self.assertRaises(ValueError):
+            m.check(data)
+
+    def test_unidentifiable_source_with_isa_flag(self):
+        data = graph()
+        data["actions"].append({"mnemonic": "CppCompile", "arguments": ["clang", "-msse4.2"]})
+        with self.assertRaises(ValueError):
+            m.check(data)
+
     def test_runtime_enable_avx2_is_not_part_of_first_candidate(self):
         data = graph()
         data["actions"][-1]["arguments"].insert(1, "-DWEBRTC_ENABLE_AVX2=1")
@@ -90,6 +109,16 @@ class CompileActions(unittest.TestCase):
         a["arguments"] = [a["arguments"][0], "@out/params"]
         a["paramFiles"] = [{"execPath": "out/params", "arguments": args}]
         m.check(data)
+
+
+    def test_nested_unresolved_parameter_file_refused(self):
+        data = graph()
+        a = data["actions"][0]
+        args = a["arguments"][1:]
+        a["arguments"] = [a["arguments"][0], "@out/params"]
+        a["paramFiles"] = [{"execPath": "out/params", "arguments": [*args, "@out/hidden"]}]
+        with self.assertRaises(ValueError):
+            m.check(data)
 
 if __name__ == "__main__":
     unittest.main()
