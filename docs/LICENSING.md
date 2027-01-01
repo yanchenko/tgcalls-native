@@ -7,3 +7,5 @@ We do not redistribute upstream binaries or bundle proprietary services. The cur
 Default Cargo builds do not link LGPL native code into the consumer, and native feature is an explicitly opted-in standalone dependency. For a project whose dependency policy excludes LGPL, keep this work separately distributed and obtain its maintainers' license/architecture approval; a sidecar does not automatically solve every license question.
 
 No native package or crates.io publication before validation. Tokenless Cargo Trusted Publishing requires initial registration via a token-backed publication; do not publish a placeholder to claim a name or bypass registration. Publish sys then safe wrapper only after independent review and native ABI/build/duplex evidence.
+
+The Linux x86 harness patch restores an unmodified AOM x86 header from the pinned SVT-AV1 source. Its BSD-2-Clause and Alliance for Open Media Patent License 1.0 texts are retained under [native/licenses/svt-av1](../native/licenses/svt-av1). See the exact source revision and checksum in [PROVENANCE.md](PROVENANCE.md). This is not a distribution approval for the linked native library.

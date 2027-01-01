@@ -69,6 +69,9 @@ def main(library, destination):
     }
     if host == "x86_64":
         files["linux-x86-harness.patch"] = (ROOT / "native/linux-x86-harness.patch").read_bytes()
+        for name in ("LICENSE-BSD2.md", "PATENTS.md"):
+            path = "licenses/svt-av1/" + name
+            files[path] = (ROOT / "native" / path).read_bytes()
     metadata = {
         "format": 1, "status": "internal-validation-only-not-distribution-approved",
         "source_commit": commit, "target": host + "-unknown-linux-gnu",
